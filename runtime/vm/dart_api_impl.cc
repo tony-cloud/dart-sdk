@@ -11,10 +11,12 @@
 
 #if defined(DART_ENABLE_AOT_PATCHING)
 #include <openssl/aead.h>
+#include <openssl/base64.h>
 #include <openssl/mem.h>
 #include <openssl/sha.h>
 #endif
 
+#include "include/dart_mixed_mode_api.h"
 #include "lib/stacktrace.h"
 #include "platform/address_sanitizer.h"
 #include "platform/assert.h"
@@ -22,14 +24,12 @@
 #include "platform/thread_sanitizer.h"
 #include "platform/unicode.h"
 #include "vm/app_snapshot.h"
-#include "vm/base64.h"
 #include "vm/bytecode_reader.h"
 #include "vm/class_finalizer.h"
 #include "vm/coff.h"
 #include "vm/compiler/jit/compiler.h"
 #include "vm/dart.h"
 #include "vm/dart_api_impl.h"
-#include "include/dart_mixed_mode_api.h"
 #include "vm/dart_api_message.h"
 #include "vm/dart_api_state.h"
 #include "vm/dart_entry.h"
@@ -7648,168 +7648,266 @@ static constexpr const char* kAotPatchPayloadKindFullSnapshot = "full-snapshot";
 static constexpr const char* kAotPatchPayloadKindBinaryDiff = "binary-diff-v1";
 
 struct AotPatchJsonString {
-  const char* chars;
-  intptr_t length;
+  const char* chars = nullptr;
+  intptr_t length = 0;
 };
 
-static bool IsAotPatchJsonWhitespace(char c) {
-  return c == ' ' || c == '\n' || c == '\r' || c == '\t';
-}
+static constexpr const char* kAotPatchRootFields[] = {
+    "format",         "metadata",
+    "payload_kind",   "reconstructed_size",
+    "payload_sha256", "encrypted_payload_base64",
+    "encryption"};
 
-static void SkipAotPatchJsonWhitespace(const char* json,
-                                       intptr_t json_length,
-                                       intptr_t* cursor) {
-  while (*cursor < json_length && IsAotPatchJsonWhitespace(json[*cursor])) {
-    (*cursor)++;
-  }
-}
+// AAD uses these fields in key order.
+static constexpr const char* kAotPatchMetadataFields[] = {
+    "app_build_id",
+    "app_id",
+    "base_flavor_id",
+    "base_license_type",
+    "base_snapshot_hash",
+    "bytecode_profile_id",
+    "flavor_id",
+    "license_type",
+    "obfuscation_map_hash",
+    "offline_expires_at",
+    "patch_snapshot_hash",
+    "runtime_mode",
+    "sdk_hash",
+    "target_arch",
+    "target_os"};
 
-static bool ParseAotPatchJsonString(const char* json,
-                                    intptr_t json_length,
-                                    intptr_t* cursor,
-                                    AotPatchJsonString* out) {
-  if (*cursor >= json_length || json[*cursor] != '"') {
-    return false;
-  }
-  (*cursor)++;
-  const intptr_t start = *cursor;
-  while (*cursor < json_length) {
-    const char c = json[*cursor];
-    if (c == '\\') {
-      // Open patch artifacts use stable ASCII metadata. Reject escaped fields
-      // in the VM validator instead of accepting ambiguous raw comparisons.
-      return false;
-    }
-    if (c == '"') {
-      out->chars = json + start;
-      out->length = *cursor - start;
-      (*cursor)++;
-      return true;
-    }
-    if (static_cast<unsigned char>(c) < 0x20) {
-      return false;
-    }
-    (*cursor)++;
-  }
-  return false;
-}
+static constexpr const char* kAotPatchEncryptionFields[] = {
+    "algorithm", "key_id", "nonce_base64", "tag_base64", "aad_sha256"};
 
 static bool AotPatchJsonStringEquals(const AotPatchJsonString& value,
                                      const char* expected) {
   const intptr_t expected_length = strlen(expected);
-  return value.length == expected_length &&
-         strncmp(value.chars, expected, value.length) == 0;
+  return value.chars != nullptr && value.length == expected_length &&
+         memcmp(value.chars, expected, value.length) == 0;
 }
 
-static bool FindAotPatchJsonString(const char* json,
-                                   intptr_t json_length,
-                                   const char* key,
-                                   AotPatchJsonString* out) {
-  intptr_t cursor = 0;
-  while (cursor < json_length) {
-    if (json[cursor] != '"') {
-      cursor++;
-      continue;
-    }
+template <intptr_t Count>
+struct AotPatchJsonObject {
+  const char* const (&names)[Count];
+  AotPatchJsonString values[Count] = {};
 
-    AotPatchJsonString current_key;
-    if (!ParseAotPatchJsonString(json, json_length, &cursor, &current_key)) {
-      return false;
+  intptr_t IndexOf(const AotPatchJsonString& key) const {
+    for (intptr_t i = 0; i < Count; ++i) {
+      if (AotPatchJsonStringEquals(key, names[i])) return i;
     }
-    SkipAotPatchJsonWhitespace(json, json_length, &cursor);
-    if (cursor >= json_length || json[cursor] != ':') {
-      continue;
-    }
-    cursor++;
-    SkipAotPatchJsonWhitespace(json, json_length, &cursor);
-
-    if (!AotPatchJsonStringEquals(current_key, key)) {
-      continue;
-    }
-    return ParseAotPatchJsonString(json, json_length, &cursor, out);
+    return -1;
   }
-  return false;
-}
 
-// Validate the versioned envelope's structure before the field lookups below.
-// This makes duplicate keys, misplaced fields, and non-string optional fields
-// errors rather than allowing different JSON consumers to disagree.
-static bool ValidateAotPatchJsonObject(const char* json,
-                                       intptr_t length,
-                                       intptr_t* cursor,
-                                       int object_kind) {
-  const char* root_fields[] = {"format",         "metadata",
-                               "payload_kind",   "reconstructed_size",
-                               "payload_sha256", "encrypted_payload_base64",
-                               "encryption"};
-  const char* metadata_fields[] = {"app_build_id",       "app_id",
-                                   "base_flavor_id",     "base_license_type",
-                                   "base_snapshot_hash", "flavor_id",
-                                   "license_type",       "obfuscation_map_hash",
-                                   "offline_expires_at", "patch_snapshot_hash",
-                                   "runtime_mode",       "sdk_hash",
-                                   "target_arch",        "target_os",
-                                   "bytecode_profile_id"};
-  const char* encryption_fields[] = {"algorithm", "key_id", "nonce_base64",
-                                     "tag_base64", "aad_sha256"};
-  const char** fields = object_kind == 0   ? root_fields
-                        : object_kind == 1 ? metadata_fields
-                                           : encryption_fields;
-  const intptr_t count = object_kind == 0   ? ARRAY_SIZE(root_fields)
-                         : object_kind == 1 ? ARRAY_SIZE(metadata_fields)
-                                            : ARRAY_SIZE(encryption_fields);
-  SkipAotPatchJsonWhitespace(json, length, cursor);
-  if (*cursor >= length || json[(*cursor)++] != '{') return false;
-  uint32_t seen = 0;
-  SkipAotPatchJsonWhitespace(json, length, cursor);
-  if (*cursor < length && json[*cursor] == '}') {
-    ++*cursor;
+  bool Find(const char* name, AotPatchJsonString* value) const {
+    const intptr_t i = IndexOf({name, static_cast<intptr_t>(strlen(name))});
+    if (i < 0 || values[i].chars == nullptr) return false;
+    *value = values[i];
     return true;
   }
-  while (*cursor < length) {
-    AotPatchJsonString key;
-    if (!ParseAotPatchJsonString(json, length, cursor, &key)) return false;
-    intptr_t field = 0;
-    while (field < count && !AotPatchJsonStringEquals(key, fields[field]))
-      ++field;
-    if (field == count || (seen & (1u << field)) != 0) return false;
-    seen |= 1u << field;
-    SkipAotPatchJsonWhitespace(json, length, cursor);
-    if (*cursor >= length || json[(*cursor)++] != ':') return false;
-    SkipAotPatchJsonWhitespace(json, length, cursor);
-    if (object_kind == 0 && (field == 1 || field == 6)) {
-      if (!ValidateAotPatchJsonObject(json, length, cursor,
-                                      field == 1 ? 1 : 2)) {
-        return false;
-      }
-    } else if (object_kind == 0 && field == 3) {
-      const intptr_t start = *cursor;
-      while (*cursor < length && json[*cursor] >= '0' && json[*cursor] <= '9') {
-        ++*cursor;
-      }
-      if (*cursor == start || (*cursor > start + 1 && json[start] == '0')) {
-        return false;
-      }
-    } else {
-      AotPatchJsonString value;
-      if (!ParseAotPatchJsonString(json, length, cursor, &value)) return false;
-    }
-    SkipAotPatchJsonWhitespace(json, length, cursor);
-    if (*cursor >= length) return false;
-    const char separator = json[(*cursor)++];
-    if (separator == '}') return true;
-    if (separator != ',') return false;
-    SkipAotPatchJsonWhitespace(json, length, cursor);
-  }
-  return false;
-}
+};
 
-static Dart_Handle ValidateAotPatchJsonField(const char* json,
-                                             intptr_t json_length,
-                                             const char* field,
-                                             const char* expected) {
+using AotPatchRoot = AotPatchJsonObject<ARRAY_SIZE(kAotPatchRootFields)>;
+using AotPatchMetadata =
+    AotPatchJsonObject<ARRAY_SIZE(kAotPatchMetadataFields)>;
+using AotPatchEncryption =
+    AotPatchJsonObject<ARRAY_SIZE(kAotPatchEncryptionFields)>;
+
+class AotPatchJsonEnvelope {
+ public:
+  AotPatchRoot root{kAotPatchRootFields};
+  AotPatchMetadata metadata{kAotPatchMetadataFields};
+  AotPatchEncryption encryption{kAotPatchEncryptionFields};
+
+  AotPatchJsonEnvelope(Zone* zone, const char* bytes, intptr_t length)
+      : zone_(zone), bytes_(bytes), length_(length) {}
+
+  bool Parse() {
+    if (!ParseObject(&root, true)) return false;
+    SkipWhitespace();
+    return cursor_ == length_;
+  }
+
+ private:
+  bool Take(char c) {
+    if (cursor_ == length_ || bytes_[cursor_] != c) return false;
+    ++cursor_;
+    return true;
+  }
+
+  void SkipWhitespace() {
+    while (cursor_ < length_) {
+      const char c = bytes_[cursor_];
+      if (c != ' ' && c != '\n' && c != '\r' && c != '\t') return;
+      ++cursor_;
+    }
+  }
+
+  static bool IsDigit(char c) { return c >= '0' && c <= '9'; }
+
+  bool ParseUnsignedInteger() {
+    const intptr_t start = cursor_;
+    int64_t value = 0;
+    while (cursor_ < length_ && IsDigit(bytes_[cursor_])) {
+      const int digit = bytes_[cursor_++] - '0';
+      if (value > (kMaxInt64 - digit) / 10) return false;
+      value = value * 10 + digit;
+    }
+    return cursor_ > start && (cursor_ == start + 1 || bytes_[start] != '0');
+  }
+
+  bool ParseHexCodeUnit(int32_t* unit) {
+    if (length_ - cursor_ < 4) return false;
+    *unit = 0;
+    for (intptr_t i = 0; i < 4; ++i) {
+      const char c = bytes_[cursor_++];
+      *unit <<= 4;
+      if (IsDigit(c)) {
+        *unit += c - '0';
+      } else if (c >= 'a' && c <= 'f') {
+        *unit += c - 'a' + 10;
+      } else if (c >= 'A' && c <= 'F') {
+        *unit += c - 'A' + 10;
+      } else {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool ParseEscape(int32_t* scalar) {
+    if (cursor_ == length_) return false;
+    const char c = bytes_[cursor_++];
+    switch (c) {
+      case '"':
+      case '\\':
+      case '/':
+        *scalar = c;
+        return true;
+      case 'u': {
+        if (!ParseHexCodeUnit(scalar)) return false;
+        if (*scalar < 0xd800 || *scalar > 0xdfff) return true;
+        if (*scalar >= 0xdc00 || !Take('\\') || !Take('u')) return false;
+        int32_t trail;
+        if (!ParseHexCodeUnit(&trail) || trail < 0xdc00 || trail > 0xdfff) {
+          return false;
+        }
+        *scalar = 0x10000 + ((*scalar - 0xd800) << 10) + (trail - 0xdc00);
+        return true;
+      }
+      default:
+        // The other JSON escapes represent forbidden control characters.
+        return false;
+    }
+  }
+
+  bool ReadStringContents(char* decoded,
+                          intptr_t max_length,
+                          intptr_t* decoded_length,
+                          bool* has_escape) {
+    *decoded_length = 0;
+    while (cursor_ < length_) {
+      if (Take('"')) return true;
+      const auto* source = bytes_ + cursor_;
+      const auto first_byte = static_cast<uint8_t>(*source);
+      int32_t scalar = first_byte;
+      intptr_t width = 1;
+      char escaped[4];
+      if (Take('\\')) {
+        *has_escape = true;
+        if (!ParseEscape(&scalar)) return false;
+        width = Utf8::Encode(scalar, escaped);
+        source = escaped;
+      } else if (first_byte >= 0x80) {
+        width = Utf8::Decode(reinterpret_cast<const uint8_t*>(source),
+                             length_ - cursor_, &scalar);
+        cursor_ += width;
+      } else {
+        ++cursor_;
+      }
+      if (width == 0 || scalar < 0x20 || scalar == 0x7f ||
+          (scalar >= 0xd800 && scalar <= 0xdfff) ||
+          width > max_length - *decoded_length) {
+        return false;
+      }
+      if (decoded != nullptr) {
+        memcpy(decoded + *decoded_length, source, width);
+      }
+      *decoded_length += width;
+    }
+    return false;
+  }
+
+  bool ParseString(AotPatchJsonString* value, intptr_t max_length) {
+    if (!Take('"')) return false;
+    const intptr_t start = cursor_;
+    bool has_escape = false;
+    if (!ReadStringContents(nullptr, max_length, &value->length, &has_escape)) {
+      return false;
+    }
+    value->chars = bytes_ + start;
+    if (has_escape) {
+      // Most values, including ordinary base64, remain views into the input.
+      // Allocate only the decoded size of this particular string.
+      char* decoded = zone_->Alloc<char>(value->length);
+      cursor_ = start;
+      if (!ReadStringContents(decoded, value->length, &value->length,
+                              &has_escape)) {
+        return false;
+      }
+      value->chars = decoded;
+    }
+    return true;
+  }
+
+  template <intptr_t Count>
+  bool ParseObject(AotPatchJsonObject<Count>* object, bool is_root = false) {
+    SkipWhitespace();
+    if (!Take('{')) return false;
+    SkipWhitespace();
+    if (Take('}')) return true;
+    uint32_t seen = 0;
+    do {
+      SkipWhitespace();
+      AotPatchJsonString key;
+      // The longest known field name is encrypted_payload_base64.
+      if (!ParseString(&key, sizeof("encrypted_payload_base64") - 1)) {
+        return false;
+      }
+      const intptr_t field = object->IndexOf(key);
+      if (field < 0 || (seen & (1u << field)) != 0) return false;
+      seen |= 1u << field;
+      SkipWhitespace();
+      if (!Take(':')) return false;
+      SkipWhitespace();
+      if (is_root && AotPatchJsonStringEquals(key, "metadata")) {
+        if (!ParseObject(&metadata)) return false;
+      } else if (is_root && AotPatchJsonStringEquals(key, "encryption")) {
+        if (!ParseObject(&encryption)) return false;
+      } else if (is_root &&
+                 AotPatchJsonStringEquals(key, "reconstructed_size")) {
+        if (!ParseUnsignedInteger()) return false;
+      } else if (!ParseString(&object->values[field], length_)) {
+        return false;
+      }
+      SkipWhitespace();
+      if (Take('}')) return true;
+    } while (Take(','));
+    return false;
+  }
+
+  Zone* const zone_;
+  const char* const bytes_;
+  const intptr_t length_;
+  intptr_t cursor_ = 0;
+};
+
+template <intptr_t Count>
+static Dart_Handle ValidateAotPatchJsonField(
+    const AotPatchJsonObject<Count>& object,
+    const char* field,
+    const char* expected) {
   AotPatchJsonString actual;
-  if (!FindAotPatchJsonString(json, json_length, field, &actual)) {
+  if (!object.Find(field, &actual)) {
     return Api::NewError("AOT patch artifact is missing field \"%s\".", field);
   }
   if (!AotPatchJsonStringEquals(actual, expected)) {
@@ -7874,12 +7972,10 @@ static bool IsAotPatchRuntimeModeSupported(
 }
 
 static Dart_Handle ValidateAotPatchRuntimeMode(
-    const char* json,
-    intptr_t json_length,
+    const AotPatchMetadata& metadata,
     const Dart_AotPatchInstallOptions* options) {
   AotPatchJsonString runtime_mode;
-  const bool has_runtime_mode =
-      FindAotPatchJsonString(json, json_length, "runtime_mode", &runtime_mode);
+  const bool has_runtime_mode = metadata.Find("runtime_mode", &runtime_mode);
 
   if (options->runtime_mode != nullptr) {
     if (IsAotPatchRuntimeModeDynamicModules(options->runtime_mode)) {
@@ -7932,28 +8028,24 @@ static bool IsAotPatchPayloadKindSupported(
 }
 
 static bool AotPatchEffectiveRuntimeModeIsInterpreter(
-    const char* json,
-    intptr_t json_length,
+    const AotPatchMetadata& metadata,
     const Dart_AotPatchInstallOptions* options) {
   if (options->runtime_mode != nullptr) {
     return IsAotPatchRuntimeModeInterpreter(options->runtime_mode);
   }
 
   AotPatchJsonString runtime_mode;
-  return FindAotPatchJsonString(json, json_length, "runtime_mode",
-                                &runtime_mode) &&
+  return metadata.Find("runtime_mode", &runtime_mode) &&
          IsAotPatchRuntimeModeInterpreter(runtime_mode);
 }
 
 static Dart_Handle ValidateAotPatchPayloadKind(
-    const char* json,
-    intptr_t json_length,
+    const AotPatchJsonEnvelope& envelope,
     const Dart_AotPatchInstallOptions* options) {
   const bool is_interpreter =
-      AotPatchEffectiveRuntimeModeIsInterpreter(json, json_length, options);
+      AotPatchEffectiveRuntimeModeIsInterpreter(envelope.metadata, options);
   AotPatchJsonString payload_kind;
-  if (!FindAotPatchJsonString(json, json_length, "payload_kind",
-                              &payload_kind)) {
+  if (!envelope.root.Find("payload_kind", &payload_kind)) {
     if (is_interpreter) {
       return Api::NewError(
           "Dart bytecode interpreter AOT patches must declare payload_kind "
@@ -7987,27 +8079,37 @@ struct AotPatchOwnedBuffer {
   }
 };
 
-static Dart_Handle DecodeAotPatchBase64(Thread* thread,
-                                        const AotPatchJsonString& value,
+static Dart_Handle DecodeAotPatchBase64(const AotPatchJsonString& value,
                                         const char* field,
                                         AotPatchOwnedBuffer* out) {
-  if (value.length == 0) {
-    out->data = reinterpret_cast<uint8_t*>(malloc(1));
-    out->length = 0;
-    if (out->data == nullptr) {
-      return Api::NewError("Unable to allocate AOT patch field \"%s\".", field);
-    }
-    return Api::Success();
+  const auto malformed = [&]() {
+    return Api::NewError("AOT patch field \"%s\" is not valid base64.", field);
+  };
+  size_t decoded_capacity;
+  if (!EVP_DecodedLength(&decoded_capacity, value.length)) return malformed();
+  out->data = static_cast<uint8_t*>(
+      malloc(Utils::Maximum<size_t>(decoded_capacity, 1)));
+  if (out->data == nullptr) {
+    return Api::NewError("Unable to allocate AOT patch field \"%s\".", field);
+  }
+  size_t decoded_length;
+  if (!EVP_DecodeBase64(out->data, &decoded_length, decoded_capacity,
+                        reinterpret_cast<const uint8_t*>(value.chars),
+                        value.length)) {
+    return malformed();
   }
 
-  intptr_t decoded_length = 0;
-  uint8_t* decoded =
-      DecodeBase64(CopyAotPatchJsonString(thread, value), &decoded_length);
-  if (decoded == nullptr) {
-    return Api::NewError("AOT patch field \"%s\" is not valid base64.", field);
+  // The length-bounded decoder checks the alphabet and padding placement.
+  // Re-encode the final padded quartet to check its unused bits.
+  const size_t tail_length = decoded_length % 3;
+  if (tail_length != 0) {
+    uint8_t tail[5];
+    EVP_EncodeBlock(tail, out->data + decoded_length - tail_length,
+                    tail_length);
+    if (memcmp(tail, value.chars + value.length - 4, 4) != 0)
+      return malformed();
   }
-  out->data = decoded;
-  out->length = decoded_length;
+  out->length = static_cast<intptr_t>(decoded_length);
   return Api::Success();
 }
 
@@ -8037,21 +8139,19 @@ static bool AotPatchDigestEqualsHex(const uint8_t* digest,
   return true;
 }
 
-// Accept the UTC forms emitted by DateTime.toIso8601String, as well as whole
-// seconds. Do not normalize invalid dates or depend on the device time zone.
-static Dart_Handle ValidateAotPatchExpiry(const char* json,
-                                          intptr_t json_length) {
+static Dart_Handle ParseAotPatchExpiry(const AotPatchMetadata& metadata,
+                                       int64_t* expires_at) {
   AotPatchJsonString value;
-  if (!FindAotPatchJsonString(json, json_length, "offline_expires_at",
-                              &value)) {
+  if (!metadata.Find("offline_expires_at", &value)) {
+    *expires_at = -1;
     return Api::Success();
   }
   const char* s = value.chars;
   const intptr_t n = value.length;
   const char* error =
       "AOT patch offline_expires_at must be an ISO-8601 UTC "
-      "timestamp (YYYY-MM-DDTHH:MM:SS[.ffffff]Z).";
-  if (n < 20 || n > 27 || s[4] != '-' || s[7] != '-' || s[10] != 'T' ||
+      "timestamp (YYYY-MM-DDTHH:MM:SS[.fraction]Z, up to 9 digits).";
+  if (n < 20 || n > 30 || s[4] != '-' || s[7] != '-' || s[10] != 'T' ||
       s[13] != ':' || s[16] != ':' || s[n - 1] != 'Z' ||
       (n != 20 && (n < 22 || s[19] != '.'))) {
     return Api::NewError("%s", error);
@@ -8073,17 +8173,21 @@ static Dart_Handle ValidateAotPatchExpiry(const char* json,
   const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
   const int days_in_month[] = {
       31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-  if (year < 1 || month < 1 || month > 12 || day < 1 ||
+  if (year < 1970 || month < 1 || month > 12 || day < 1 ||
       day > days_in_month[month - 1] || hour < 0 || hour > 23 || minute < 0 ||
       minute > 59 || second < 0 || second > 59) {
     return Api::NewError("%s", error);
   }
   int64_t micros = 0;
   if (n != 20) {
-    micros = digits(20, n - 21);
-    if (micros < 0) return Api::NewError("%s", error);
-    for (intptr_t i = n - 21; i < 6; ++i)
+    const intptr_t fraction_length = n - 21;
+    const int64_t fraction = digits(20, fraction_length);
+    if (fraction < 0) return Api::NewError("%s", error);
+    micros = fraction;
+    for (intptr_t i = fraction_length; i < 6; ++i)
       micros *= 10;
+    for (intptr_t i = 6; i < fraction_length; ++i)
+      micros /= 10;
   }
   const auto days_before_year = [](int64_t y) {
     --y;
@@ -8092,74 +8196,36 @@ static Dart_Handle ValidateAotPatchExpiry(const char* json,
   int64_t days = days_before_year(year) - days_before_year(1970) + day - 1;
   for (intptr_t i = 0; i < month - 1; ++i)
     days += days_in_month[i];
-  const int64_t expires_at =
+  // The four-digit year bound keeps the epoch calculation within int64_t.
+  *expires_at =
       (((days * 24 + hour) * 60 + minute) * 60 + second) * 1000000 + micros;
-  if (OS::GetCurrentTimeMicros() >= expires_at) {
-    return Api::NewError("AOT patch offline license has expired.");
-  }
   return Api::Success();
 }
 
 static void AppendAotPatchJsonString(ZoneTextBuffer* buffer,
                                      const AotPatchJsonString& value) {
   buffer->AddChar('"');
-  buffer->AddEscapedUTF8(value.chars, value.length);
+  for (intptr_t i = 0; i < value.length; ++i) {
+    const char c = value.chars[i];
+    if (c == '"' || c == '\\') buffer->AddChar('\\');
+    buffer->AddChar(c);
+  }
   buffer->AddChar('"');
 }
 
-static Dart_Handle AppendAotPatchMetadataField(ZoneTextBuffer* buffer,
-                                               const char* json,
-                                               intptr_t json_length,
-                                               const char* field,
-                                               bool required,
-                                               bool* first) {
-  AotPatchJsonString value;
-  if (!FindAotPatchJsonString(json, json_length, field, &value)) {
-    if (required) {
-      return Api::NewError("AOT patch artifact is missing field \"%s\".",
-                           field);
-    }
-    return Api::Success();
-  }
-  if (!*first) {
-    buffer->AddChar(',');
-  }
-  *first = false;
-  buffer->Printf("\"%s\":", field);
-  AppendAotPatchJsonString(buffer, value);
-  return Api::Success();
-}
-
-static Dart_Handle BuildAotPatchMetadataAad(const char* json,
-                                            intptr_t json_length,
-                                            ZoneTextBuffer* out) {
+static void BuildAotPatchMetadataAad(const AotPatchMetadata& metadata,
+                                     ZoneTextBuffer* out) {
   bool first = true;
   out->AddChar('{');
-#define APPEND_FIELD(name, required)                                           \
-  do {                                                                         \
-    Dart_Handle append_result = AppendAotPatchMetadataField(                   \
-        out, json, json_length, name, required, &first);                       \
-    if (Api::IsError(append_result)) return append_result;                     \
-  } while (0)
-
-  APPEND_FIELD("app_build_id", true);
-  APPEND_FIELD("app_id", true);
-  APPEND_FIELD("base_flavor_id", false);
-  APPEND_FIELD("base_license_type", false);
-  APPEND_FIELD("base_snapshot_hash", true);
-  APPEND_FIELD("bytecode_profile_id", false);
-  APPEND_FIELD("flavor_id", true);
-  APPEND_FIELD("license_type", true);
-  APPEND_FIELD("obfuscation_map_hash", false);
-  APPEND_FIELD("offline_expires_at", false);
-  APPEND_FIELD("patch_snapshot_hash", true);
-  APPEND_FIELD("runtime_mode", false);
-  APPEND_FIELD("sdk_hash", true);
-  APPEND_FIELD("target_arch", true);
-  APPEND_FIELD("target_os", true);
-#undef APPEND_FIELD
+  for (size_t i = 0; i < ARRAY_SIZE(kAotPatchMetadataFields); ++i) {
+    const AotPatchJsonString& value = metadata.values[i];
+    if (value.chars == nullptr) continue;
+    if (!first) out->AddChar(',');
+    first = false;
+    out->Printf("\"%s\":", metadata.names[i]);
+    AppendAotPatchJsonString(out, value);
+  }
   out->AddChar('}');
-  return Api::Success();
 }
 #endif  // defined(DART_ENABLE_AOT_PATCHING)
 
@@ -8228,82 +8294,74 @@ Dart_InstallAotPatchWithStatus(const uint8_t* patch_buffer,
       options->target_os == nullptr || options->target_arch == nullptr) {
     return Api::NewError("AOT patch install options are incomplete.");
   }
-  const char* json = reinterpret_cast<const char*>(patch_buffer);
-  intptr_t json_end = 0;
-  if (!ValidateAotPatchJsonObject(json, patch_buffer_length, &json_end, 0)) {
-    return Api::NewError("Malformed AOT patch JSON envelope.");
-  }
-  SkipAotPatchJsonWhitespace(json, patch_buffer_length, &json_end);
-  if (json_end != patch_buffer_length) {
+  AotPatchJsonEnvelope envelope(thread->zone(),
+                                reinterpret_cast<const char*>(patch_buffer),
+                                patch_buffer_length);
+  if (!envelope.Parse()) {
     return Api::NewError("Malformed AOT patch JSON envelope.");
   }
   Dart_Handle result = ValidateAotPatchJsonField(
-      json, patch_buffer_length, "format", "open-aot-vmcode-encrypted-v1");
+      envelope.root, "format", "open-aot-vmcode-encrypted-v1");
   if (Api::IsError(result)) return result;
 
-  result = ValidateAotPatchJsonField(json, patch_buffer_length, "app_id",
-                                     options->app_id);
+  result =
+      ValidateAotPatchJsonField(envelope.metadata, "app_id", options->app_id);
   if (Api::IsError(result)) return result;
-  result = ValidateAotPatchJsonField(json, patch_buffer_length, "app_build_id",
+  result = ValidateAotPatchJsonField(envelope.metadata, "app_build_id",
                                      options->app_build_id);
   if (Api::IsError(result)) return result;
   if (options->base_flavor_id != nullptr) {
-    result = ValidateAotPatchJsonField(
-        json, patch_buffer_length, "base_flavor_id", options->base_flavor_id);
+    result = ValidateAotPatchJsonField(envelope.metadata, "base_flavor_id",
+                                       options->base_flavor_id);
     if (Api::IsError(result)) return result;
   }
   if (options->base_license_type != nullptr) {
-    result = ValidateAotPatchJsonField(json, patch_buffer_length,
-                                       "base_license_type",
+    result = ValidateAotPatchJsonField(envelope.metadata, "base_license_type",
                                        options->base_license_type);
     if (Api::IsError(result)) return result;
   }
-  result = ValidateAotPatchJsonField(json, patch_buffer_length, "flavor_id",
+  result = ValidateAotPatchJsonField(envelope.metadata, "flavor_id",
                                      options->flavor_id);
   if (Api::IsError(result)) return result;
-  result = ValidateAotPatchJsonField(json, patch_buffer_length, "license_type",
+  result = ValidateAotPatchJsonField(envelope.metadata, "license_type",
                                      options->license_type);
   if (Api::IsError(result)) return result;
-  result = ValidateAotPatchJsonField(json, patch_buffer_length, "sdk_hash",
+  result = ValidateAotPatchJsonField(envelope.metadata, "sdk_hash",
                                      options->sdk_hash);
   if (Api::IsError(result)) return result;
-  result =
-      ValidateAotPatchJsonField(json, patch_buffer_length, "base_snapshot_hash",
-                                options->base_snapshot_hash);
+  result = ValidateAotPatchJsonField(envelope.metadata, "base_snapshot_hash",
+                                     options->base_snapshot_hash);
   if (Api::IsError(result)) return result;
-  result = ValidateAotPatchJsonField(json, patch_buffer_length,
-                                     "patch_snapshot_hash",
+  result = ValidateAotPatchJsonField(envelope.metadata, "patch_snapshot_hash",
                                      options->patch_snapshot_hash);
   if (Api::IsError(result)) return result;
-  result = ValidateAotPatchJsonField(json, patch_buffer_length, "target_os",
+  result = ValidateAotPatchJsonField(envelope.metadata, "target_os",
                                      options->target_os);
   if (Api::IsError(result)) return result;
-  result = ValidateAotPatchJsonField(json, patch_buffer_length, "target_arch",
+  result = ValidateAotPatchJsonField(envelope.metadata, "target_arch",
                                      options->target_arch);
   if (Api::IsError(result)) return result;
   if (options->obfuscation_map_hash != nullptr) {
-    result = ValidateAotPatchJsonField(json, patch_buffer_length,
-                                       "obfuscation_map_hash",
-                                       options->obfuscation_map_hash);
+    result =
+        ValidateAotPatchJsonField(envelope.metadata, "obfuscation_map_hash",
+                                  options->obfuscation_map_hash);
     if (Api::IsError(result)) return result;
   }
-  result = ValidateAotPatchRuntimeMode(json, patch_buffer_length, options);
+  result = ValidateAotPatchRuntimeMode(envelope.metadata, options);
   if (Api::IsError(result)) return result;
-  result = ValidateAotPatchPayloadKind(json, patch_buffer_length, options);
+  result = ValidateAotPatchPayloadKind(envelope, options);
   if (Api::IsError(result)) return result;
   // Hardened-diversified (contract v3): the authenticated metadata names the
   // bytecode profile. It is checked here, before the key callback and before
   // decryption, so a payload for another profile never obtains a key.
 #if defined(DART_BYTECODE_PROFILE)
-  result = ValidateAotPatchJsonField(json, patch_buffer_length,
-                                     "bytecode_profile_id",
+  result = ValidateAotPatchJsonField(envelope.metadata, "bytecode_profile_id",
                                      KernelBytecode::ProfileId());
   if (Api::IsError(result)) return result;
 #else
   {
     AotPatchJsonString profile_id;
-    if (FindAotPatchJsonString(json, patch_buffer_length, "bytecode_profile_id",
-                               &profile_id)) {
+    if (envelope.metadata.Find("bytecode_profile_id", &profile_id)) {
       return Api::NewError(
           "AOT patch artifact is bound to a Dart bytecode profile this VM "
           "does not use.");
@@ -8312,62 +8370,60 @@ Dart_InstallAotPatchWithStatus(const uint8_t* patch_buffer,
 #endif
 
   AotPatchJsonString key_id;
-  if (!FindAotPatchJsonString(json, patch_buffer_length, "key_id", &key_id)) {
+  if (!envelope.encryption.Find("key_id", &key_id)) {
     return Api::NewError("AOT patch artifact is missing encryption key_id.");
   }
   if (key_id.length == 0) {
     return Api::NewError("AOT patch artifact encryption key_id is empty.");
   }
-  result = ValidateAotPatchJsonField(json, patch_buffer_length, "algorithm",
+  result = ValidateAotPatchJsonField(envelope.encryption, "algorithm",
                                      "AES-256-GCM");
   if (Api::IsError(result)) return result;
   AotPatchJsonString encrypted_payload;
-  if (!FindAotPatchJsonString(json, patch_buffer_length,
-                              "encrypted_payload_base64", &encrypted_payload)) {
+  if (!envelope.root.Find("encrypted_payload_base64", &encrypted_payload)) {
     return Api::NewError(
         "AOT patch artifact is missing encrypted_payload_base64.");
   }
   AotPatchJsonString nonce;
-  if (!FindAotPatchJsonString(json, patch_buffer_length, "nonce_base64",
-                              &nonce)) {
+  if (!envelope.encryption.Find("nonce_base64", &nonce)) {
     return Api::NewError("AOT patch artifact is missing nonce_base64.");
   }
   AotPatchJsonString tag;
-  if (!FindAotPatchJsonString(json, patch_buffer_length, "tag_base64", &tag)) {
+  if (!envelope.encryption.Find("tag_base64", &tag)) {
     return Api::NewError("AOT patch artifact is missing tag_base64.");
   }
   AotPatchJsonString aad_sha256;
-  if (!FindAotPatchJsonString(json, patch_buffer_length, "aad_sha256",
-                              &aad_sha256)) {
+  if (!envelope.encryption.Find("aad_sha256", &aad_sha256)) {
     return Api::NewError("AOT patch artifact is missing aad_sha256.");
   }
   AotPatchJsonString payload_sha256;
-  if (!FindAotPatchJsonString(json, patch_buffer_length, "payload_sha256",
-                              &payload_sha256)) {
+  if (!envelope.root.Find("payload_sha256", &payload_sha256)) {
     return Api::NewError("AOT patch artifact is missing payload_sha256.");
   }
 
+  int64_t expires_at;
+  result = ParseAotPatchExpiry(envelope.metadata, &expires_at);
+  if (Api::IsError(result)) return result;
+
   AotPatchOwnedBuffer encrypted_payload_buffer;
-  result = DecodeAotPatchBase64(thread, encrypted_payload,
-                                "encrypted_payload_base64",
+  result = DecodeAotPatchBase64(encrypted_payload, "encrypted_payload_base64",
                                 &encrypted_payload_buffer);
   if (Api::IsError(result)) return result;
   AotPatchOwnedBuffer nonce_buffer;
-  result = DecodeAotPatchBase64(thread, nonce, "nonce_base64", &nonce_buffer);
+  result = DecodeAotPatchBase64(nonce, "nonce_base64", &nonce_buffer);
   if (Api::IsError(result)) return result;
   if (nonce_buffer.length != 12) {
     return Api::NewError("AOT patch AES-GCM nonce must be 12 bytes.");
   }
   AotPatchOwnedBuffer tag_buffer;
-  result = DecodeAotPatchBase64(thread, tag, "tag_base64", &tag_buffer);
+  result = DecodeAotPatchBase64(tag, "tag_base64", &tag_buffer);
   if (Api::IsError(result)) return result;
   if (tag_buffer.length != 16) {
     return Api::NewError("AOT patch AES-GCM tag must be 16 bytes.");
   }
 
   ZoneTextBuffer aad(thread->zone(), 512);
-  result = BuildAotPatchMetadataAad(json, patch_buffer_length, &aad);
-  if (Api::IsError(result)) return result;
+  BuildAotPatchMetadataAad(envelope.metadata, &aad);
   uint8_t aad_digest[SHA256_DIGEST_LENGTH];
   SHA256(reinterpret_cast<const uint8_t*>(aad.buffer()), aad.length(),
          aad_digest);
@@ -8446,22 +8502,20 @@ Dart_InstallAotPatchWithStatus(const uint8_t* patch_buffer,
   }
 
   AotPatchJsonString payload_kind;
-  if (FindAotPatchJsonString(json, patch_buffer_length, "payload_kind",
-                             &payload_kind) &&
+  if (envelope.root.Find("payload_kind", &payload_kind) &&
       AotPatchJsonStringEquals(payload_kind,
                                kAotPatchPayloadKindFullSnapshot)) {
     AotPatchJsonString snapshot_hash;
-    if (!FindAotPatchJsonString(json, patch_buffer_length,
-                                "patch_snapshot_hash", &snapshot_hash) ||
+    if (!envelope.metadata.Find("patch_snapshot_hash", &snapshot_hash) ||
         !AotPatchDigestEqualsHex(payload_digest, SHA256_DIGEST_LENGTH,
                                  snapshot_hash)) {
       return Api::NewError("AOT patch full-snapshot hash mismatch.");
     }
   }
-  // Check only after GCM authentication: expiry is publisher-supplied metadata,
-  // and an expired or malformed authenticated artifact must never expose bytes.
-  result = ValidateAotPatchExpiry(json, patch_buffer_length);
-  if (Api::IsError(result)) return result;
+  // Only an authenticated deadline can determine whether the patch expired.
+  if (expires_at >= 0 && OS::GetCurrentTimeMicros() >= expires_at) {
+    return Api::NewError("AOT patch offline license has expired.");
+  }
 
   // The embedder passes interpreter payloads to Dart_ReloadBytecodePatch while
   // the base isolate is entered, before running app code.

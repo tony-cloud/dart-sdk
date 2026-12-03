@@ -25,6 +25,7 @@
 #include "vm/heap/verifier.h"
 #include "vm/lockers.h"
 #include "vm/native_message_handler.h"
+#include "vm/os.h"
 #include "vm/snapshot.h"
 #include "vm/timeline.h"
 #include "vm/unit_test.h"
@@ -11316,9 +11317,8 @@ TEST_CASE(DartAPI_AotPatchingConfiguration) {
   EXPECT_ERROR(result, "patch_buffer");
   EXPECT_EQ(kDartAotPatchInstallRejected, status);
 
-  // Fixed AES-GCM vectors generated with the same authenticated metadata as
-  // above, adding offline_expires_at. Both acceptance and rejection therefore
-  // exercise decryption, rather than rejecting unauthenticated JSON first.
+  // Fixed AES-GCM vectors bind offline_expires_at to the metadata above.
+  // A malformed timestamp fails before the key callback.
   const struct {
     const char* expiry;
     const char* tag;
@@ -11348,7 +11348,7 @@ TEST_CASE(DartAPI_AotPatchingConfiguration) {
        "must be an ISO-8601 UTC timestamp"},
       {"9999-01-01T00:00:00.1234567Z", "iAzPH9jW4JZlhtwmaG03kA==",
        "2adc8e1888ce631751886d3a82ce407ad8661c9455a1389773b4bd6f99ef0e3c",
-       "must be an ISO-8601 UTC timestamp"},
+       nullptr},
   };
   for (const auto& test : expiry_cases) {
     std::string artifact(patch);
@@ -11450,6 +11450,185 @@ TEST_CASE(DartAPI_AotPatchingConfiguration) {
   EXPECT_EQ(kDartAotPatchInstallRejected, status);
 #endif
 }
+
+#if defined(DART_ENABLE_AOT_PATCHING) && !defined(DART_BYTECODE_PROFILE)
+static intptr_t p4_content_key_requests = 0;
+
+static bool TestP4ContentKey(const char* key_id,
+                             uint8_t* key_buffer,
+                             intptr_t key_buffer_length,
+                             intptr_t* key_length) {
+  ++p4_content_key_requests;
+  // The second ID exercises JSON decoding of a UTF-16 surrogate pair.
+  EXPECT(strcmp(key_id, "fixture-content-key") == 0 ||
+         strcmp(key_id, "fixture-content-key\360\237\230\200") == 0);
+  // Public development key derived by scripts/selection_v3_fixtures.py.
+  const uint8_t key[] = {0x96, 0x67, 0x8e, 0x5d, 0xa0, 0x7a, 0x44, 0xce,
+                         0x3d, 0x53, 0x90, 0x31, 0x0d, 0x3e, 0x01, 0x4a,
+                         0x0d, 0x0e, 0x10, 0xb6, 0x81, 0x59, 0xec, 0xbb,
+                         0xa2, 0x41, 0xbf, 0x8e, 0x52, 0xbd, 0x9c, 0xe2};
+  RELEASE_ASSERT(key_buffer_length >= static_cast<intptr_t>(sizeof(key)));
+  memcpy(key_buffer, key, sizeof(key));
+  *key_length = sizeof(key);
+  return true;
+}
+
+TEST_CASE(DartAPI_AotPatchingP4Envelope) {
+  // Exact bytes of testdata/selection-v3/content/interpreter-artifact.json.
+  const char fixture[] =
+      "{\"encrypted_payload_base64\":\"LbECgFD/pAu/E1dg6/ylMQLYATV7MM0AplYFgi"
+      "ObyCWOff4ld+ya1dHKGXyyZg==\",\"encryption\":{\"aad_sha256\":\"f3300f24"
+      "f9c7a453f1936ae999892315496c8f88f36ca7e9d1187556c717fc84\",\"algorithm"
+      "\":\"AES-256-GCM\",\"key_id\":\"fixture-content-key\",\"nonce_base64\""
+      ":\"ExMTExMTExMTExMT\",\"tag_base64\":\"4v5CwiT1YA81XR5h7HgxNA==\"},\"f"
+      "ormat\":\"open-aot-vmcode-encrypted-v1\",\"metadata\":{\"app_build_id"
+      "\":\"1.0-\346\261\211e\314\201/<>&\342\200\250\342\200\251\\\\\\\"\","
+      "\"app_id\":\"11111111-1111-4111-8111-111111111111\",\"base_snapshot_ha"
+      "sh\":\"49dcb6125646fe184cce92970353972382b5cf94cedb2a22f2837c8af5e82f4"
+      "5\",\"flavor_id\":\"pro\",\"license_type\":\"pro\",\"offline_expires_a"
+      "t\":\"2030-01-01T00:10:00.987654321Z\",\"patch_snapshot_hash\":\"8f8a6"
+      "78854248e50a46b867940fc0e5ea64c78a75c77d88fb43504eaad81fe10\",\"runtim"
+      "e_mode\":\"dart-bytecode-interpreter\",\"sdk_hash\":\"4b7df48f651b3547"
+      "a5d6d6d0e4a75148dcf17bc033abe852b32d53f21528d178\",\"target_arch\":\"a"
+      "rm64\",\"target_os\":\"ios\"},\"payload_kind\":\"full-snapshot\",\"pay"
+      "load_sha256\":\"8f8a678854248e50a46b867940fc0e5ea64c78a75c77d88fb43504"
+      "eaad81fe10\",\"reconstructed_size\":46}";
+  const char plaintext[] = "public DEVELOPMENT-ONLY bytecode payload bytes";
+  Dart_AotPatchInstallOptions options = {};
+  options.app_id = "11111111-1111-4111-8111-111111111111";
+  options.app_build_id =
+      "1.0-\346\261\211e\314\201/<>&\342\200\250\342\200\251\\\"";
+  options.flavor_id = "pro";
+  options.license_type = "pro";
+  options.sdk_hash =
+      "4b7df48f651b3547a5d6d6d0e4a75148dcf17bc033abe852b32d53f21528d178";
+  options.base_snapshot_hash =
+      "49dcb6125646fe184cce92970353972382b5cf94cedb2a22f2837c8af5e82f45";
+  options.patch_snapshot_hash =
+      "8f8a678854248e50a46b867940fc0e5ea64c78a75c77d88fb43504eaad81fe10";
+  options.target_os = "ios";
+  options.target_arch = "arm64";
+  options.runtime_mode = "dart-bytecode-interpreter";
+
+  uint8_t* payload = nullptr;
+  intptr_t payload_length = 0;
+  Dart_AotPatchInstallStatus status;
+  const auto install = [&](const std::string& artifact) {
+    status = kDartAotPatchInstallSuccess;
+    payload = reinterpret_cast<uint8_t*>(1);
+    payload_length = -1;
+    return Dart_InstallAotPatchWithStatus(
+        reinterpret_cast<const uint8_t*>(artifact.data()), artifact.size(),
+        &options, &payload, &payload_length, &status);
+  };
+  const auto substituted = [&](const char* from, const std::string& to) {
+    std::string artifact(fixture);
+    const auto offset = artifact.find(from);
+    RELEASE_ASSERT(offset != std::string::npos);
+    artifact.replace(offset, strlen(from), to);
+    return artifact;
+  };
+
+  Dart_SetAotPatchKeyCallback(TestP4ContentKey);
+  auto alternative =
+      substituted(R"("key_id":"fixture-content-key")",
+                  R"("\u006bey_id" : "fixture-content-key\ud83d\ude00")");
+  const auto slash = alternative.find("LbECgFD/");
+  RELEASE_ASSERT(slash != std::string::npos);
+  alternative.replace(slash, strlen("LbECgFD/"), R"(LbECgFD\/)");
+  const std::string equivalent = " \r\n" + alternative + "\t ";
+  constexpr int64_t kFixtureDeadlineMicros = 1893456600987654LL;
+  for (const auto& artifact : {std::string(fixture), equivalent}) {
+    const bool already_expired =
+        OS::GetCurrentTimeMicros() >= kFixtureDeadlineMicros;
+    Dart_Handle result = install(artifact);
+    if (already_expired) {
+      EXPECT_ERROR(result, "offline license has expired");
+      EXPECT_EQ(kDartAotPatchInstallRejected, status);
+      EXPECT(payload == nullptr);
+      EXPECT_EQ(0, payload_length);
+    } else {
+      EXPECT_VALID(result);
+      EXPECT_EQ(kDartAotPatchInstallSuccess, status);
+      constexpr intptr_t kPlaintextLength = sizeof(plaintext) - 1;
+      EXPECT_EQ(kPlaintextLength, payload_length);
+      if (payload_length == kPlaintextLength) {
+        EXPECT_EQ(0, memcmp(plaintext, payload, payload_length));
+      }
+      Dart_FreeAotPatchPayload(payload);
+    }
+  }
+
+  Dart_Handle result = install(
+      substituted("4v5CwiT1YA81XR5h7HgxNA==", "Av5CwiT1YA81XR5h7HgxNA=="));
+  EXPECT_ERROR(result, "AES-GCM decryption failed");
+  EXPECT_EQ(kDartAotPatchInstallAuthenticationFailed, status);
+  EXPECT(payload == nullptr);
+  EXPECT_EQ(0, payload_length);
+
+  const intptr_t requests_before_invalid_base64 = p4_content_key_requests;
+  for (const char* invalid : {
+           "!!!!",          // Invalid alphabet, complete quartet.
+           R"(\u0021AAA)",  // Invalid alphabet after JSON unescaping.
+           "A-AA",          // URL-safe alphabet.
+           "A=AA",          // Padding inside the quartet.
+           "AA==AAAA",      // Padding before the last quartet.
+           "A===",          // Too much padding.
+           "AAA",           // Truncated quartet.
+           "AB==",          // Nonzero unused bits with two pad bytes.
+           "AAB=",          // Nonzero unused bits with one pad byte.
+       }) {
+    result = install(substituted(
+        "LbECgFD/pAu/E1dg6/ylMQLYATV7MM0AplYFgiObyCWOff4ld+ya1dHKGXyyZg==",
+        invalid));
+    EXPECT_ERROR(result, "is not valid base64");
+    EXPECT_EQ(kDartAotPatchInstallRejected, status);
+    EXPECT(payload == nullptr);
+    EXPECT_EQ(0, payload_length);
+    EXPECT_EQ(requests_before_invalid_base64, p4_content_key_requests);
+  }
+
+  Dart_SetAotPatchKeyCallback(nullptr);
+  for (const auto& artifact : {
+           substituted(R"("metadata":{)", R"("metadata":{"\u0061pp_id":"x",)"),
+           substituted(R"("metadata":{)", R"("metadata":{"format":"x",)"),
+           substituted(R"("metadata":{)", R"("metadata":{"unknown":"x",)"),
+           substituted(R"("encryption":{)",
+                       R"("encryption":{"\u006bey_id":"x",)"),
+           substituted("fixture-content-key", R"(\ud800)"),
+           substituted("fixture-content-key", R"(\udc00)"),
+           substituted("fixture-content-key", R"(\ud800\u0041)"),
+           substituted("fixture-content-key", R"(\u0000)"),
+           substituted("fixture-content-key", R"(\u007f)"),
+           substituted("fixture-content-key", R"(\n)"),
+           substituted("fixture-content-key", "\300\200"),
+           substituted("fixture-content-key", "\355\240\200"),
+           substituted("fixture-content-key", "\364\220\200\200"),
+           substituted("fixture-content-key", "\360\237"),
+           substituted("fixture-content-key", std::string("a\0b", 3)),
+           std::string(fixture) + "{}",
+       }) {
+    result = install(artifact);
+    EXPECT_ERROR(result, "Malformed AOT patch JSON envelope");
+    EXPECT_EQ(kDartAotPatchInstallRejected, status);
+    EXPECT(payload == nullptr);
+    EXPECT_EQ(0, payload_length);
+  }
+
+  for (const char* expiry : {
+           "2030-01-01T00:10:00.1234567890Z",
+           "2030-01-01T00:10:00.98765432xZ",
+           "1969-12-31T23:59:59.999999999Z",
+           "10000-01-01T00:00:00Z",
+       }) {
+    result = install(substituted("2030-01-01T00:10:00.987654321Z", expiry));
+    EXPECT_ERROR(result, "must be an ISO-8601 UTC timestamp");
+    EXPECT_EQ(kDartAotPatchInstallRejected, status);
+    EXPECT(payload == nullptr);
+    EXPECT_EQ(0, payload_length);
+  }
+}
+#endif  // defined(DART_ENABLE_AOT_PATCHING) && !defined(DART_BYTECODE_PROFILE)
 
 TEST_CASE(DartAPI_BytecodePatchReloadConfiguration) {
 #if defined(DART_SUPPORT_RELOAD) && defined(DART_BYTECODE_INTERPRETER)
