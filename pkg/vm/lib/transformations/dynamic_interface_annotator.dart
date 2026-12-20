@@ -58,6 +58,14 @@ import 'package:vm/modular/transformations/pragma.dart'
 ///   constructor: constants created by a patch (`Endian.little`,
 ///   `Abi.macosArm64` with its private `_OS`, enum values) refer to the class
 ///   and to every field by name.
+/// * Private `dart:` supertypes of public `dart:` classes (such as
+///   `Stdout extends _StdSink`, `Stdin extends _StdStream`,
+///   `Rectangle extends _RectangleBase`, `RRect extends _RRectLike`) are
+///   annotated `can-be-used-as-type` and their public instance members are
+///   annotated callable: calls to inherited public members resolve to the
+///   declaring private supertype, which must survive PRODUCT library
+///   dictionary pruning without unconditionally allocating unreferenced
+///   private classes.
 /// * A patch can apply a public SDK mixin. The CFE copies its instance
 ///   members into the application, including references to private helpers
 ///   such as `ListBase._compareAny`. Keep those direct targets callable.
@@ -85,6 +93,17 @@ void annotateShorebirdStructuralComponent(
   );
   final publicSelectors = _PublicSelectors();
   final mixinDependencies = _SdkMixinDependencies();
+  final publicClassSupertypes = Set<Class>.identity();
+  void collectPublicSupertypes(Class cls) {
+    for (final supertype in cls.supers) {
+      final superClass = supertype.classNode;
+      if (!superClass.enclosingLibrary.importUri.isScheme('dart')) continue;
+      if (superClass.name.startsWith('_')) {
+        if (!publicClassSupertypes.add(superClass)) continue;
+      }
+      collectPublicSupertypes(superClass);
+    }
+  }
   // The CFE resolves calls to a redirecting factory (`factory MapEntry(k, v) =
   // MapEntry._`) to its target, so a patch refers to the (possibly private)
   // target constructor and its class directly.
@@ -93,6 +112,9 @@ void annotateShorebirdStructuralComponent(
   for (final library in component.libraries) {
     if (!library.importUri.isScheme('dart')) continue;
     for (final cls in library.classes) {
+      if (!cls.name.startsWith('_')) {
+        collectPublicSupertypes(cls);
+      }
       if ((cls.isMixinClass || cls.isMixinDeclaration) &&
           !_isClosedToPatches(cls)) {
         mixinDependencies.collect(cls);
@@ -129,8 +151,11 @@ void annotateShorebirdStructuralComponent(
           redirectionTargetClasses.contains(cls) ||
           mixinDependencies.constructorClasses.contains(cls)) {
         cls.addAnnotation(ConstantExpression(callable));
-      } else if (mixinDependencies.types.contains(cls)) {
-        // A copied type reference alone does not allocate the class.
+      } else if (mixinDependencies.types.contains(cls) ||
+          publicClassSupertypes.contains(cls)) {
+        // A copied type reference or private supertype of a public `dart:`
+        // class does not need to allocate the class unconditionally, but its
+        // library entry must survive PRODUCT dictionary pruning.
         cls.addAnnotation(ConstantExpression(usedAsType));
       }
       for (final member in cls.members) {
@@ -148,11 +173,18 @@ void annotateShorebirdStructuralComponent(
             continue;
           }
           if (isPrivateCoreClass) {
-            if (member.isInstanceMember &&
-                publicSelectors.implementsPublicSelector(cls, member)) {
-              // Only dynamically callable (not an unconditional AOT root): the
-              // member is retained when the base program allocates [cls].
-              member.addAnnotation(ConstantExpression(dynamicCallable));
+            if (member.isInstanceMember) {
+              if (publicClassSupertypes.contains(cls)) {
+                member.addAnnotation(ConstantExpression(callable));
+                member.addAnnotation(ConstantExpression(dynamicCallable));
+              } else if (publicSelectors.implementsPublicSelector(
+                cls,
+                member,
+              )) {
+                // Only dynamically callable (not an unconditional AOT root):
+                // the member is retained when the base program allocates [cls].
+                member.addAnnotation(ConstantExpression(dynamicCallable));
+              }
             }
             continue;
           }

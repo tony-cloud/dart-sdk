@@ -82,7 +82,9 @@ int readStreamUnexpectedErrors() => 0;
 UPDATED = r'''
 import 'dart:async';
 import 'dart:collection';
+import 'dart:io';
 import 'dart:isolate';
+import 'dart:math';
 import 'added.dart';
 
 @pragma('vm:entry-point')
@@ -150,8 +152,26 @@ class AddedMap with MapMixin<int, int> {
   int? remove(Object? key) => _data.remove(key);
   void clear() => _data.clear();
 }
-int collections() => AddedMap().values.fold<int>(
-    sortedDigits(), (digits, value) => digits * 10 + value);
+int collections() {
+  // Reference inherited public members declared on private SDK supertypes
+  // (_StdSink, _StdStream, _RectangleBase) in the update without touching
+  // dart:io or dart:math in the baseline.
+  int Function(Stdout) writeRef = (Stdout s) {
+    final term = s.lineTerminator;
+    s.write('');
+    return term.length;
+  };
+  StreamSubscription<List<int>> Function(Stdin) listenRef =
+      (Stdin s) => s.listen((_) {});
+  final rectHit =
+      Rectangle<int>(0, 0, 3, 4).intersects(Rectangle<int>(1, 1, 2, 2)) ? 1 : 0;
+  final refsOk = (writeRef.runtimeType != listenRef.runtimeType) ? rectHit : 0;
+  return AddedMap().values.fold<int>(
+        sortedDigits(),
+        (digits, value) => digits * 10 + value,
+      ) +
+      (refsOk - 1);
+}
 Object? held;
 int cache() { held = <Object>[const Existing<int>(11), Mutable()]; return 1; }
 int readCache() {

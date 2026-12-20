@@ -482,4 +482,35 @@ main() {
       contains(dynModuleCallablePragmaName),
     );
   });
+
+  test('private dart: supertypes of public classes survive dictionary pruning', () {
+    final stdSink = coreClass('dart:io', '_StdSink');
+    final stdStream = coreClass('dart:io', '_StdStream');
+    final rectBase = coreClass('dart:math', '_RectangleBase');
+    expect(pragmaNames(stdSink.annotations), {
+      dynModuleCanBeUsedAsTypePragmaName,
+    });
+    expect(pragmaNames(stdStream.annotations), {
+      dynModuleCanBeUsedAsTypePragmaName,
+    });
+    expect(
+      pragmaNames(rectBase.annotations),
+      contains(dynModuleCallablePragmaName),
+    );
+    for (final target in [
+      member(stdSink, 'writeln')!,
+      member(stdSink, 'lineTerminator')!,
+      member(stdStream, 'listen')!,
+      member(rectBase, 'intersects')!,
+    ]) {
+      expect(
+        pragmaNames(target.annotations),
+        containsAll([
+          dynModuleCallablePragmaName,
+          dynModuleDynamicallyCallablePragmaName,
+        ]),
+        reason: '$target is inherited by a public dart: subclass',
+      );
+    }
+  });
 }
