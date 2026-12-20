@@ -28,17 +28,14 @@ import 'package:vm/modular/transformations/pragma.dart'
 /// still apply to patch sources.
 ///
 /// `dart:` libraries follow a smaller retention rule, because patches cannot
-/// add code to them and can never name their private declarations. Every
-/// annotation below is an AOT root (callable and dynamically-callable pragmas
-/// are entry points), so annotating private `dart:` declarations only bloats
-/// the snapshot (dynamic invocation forwarders, tear-offs, method extractors,
-/// Function objects and code source maps; `dart:typed_data` dominates).
+/// add code to them or name private declarations in source. Retaining every
+/// private declaration would also keep its invocation forwarders, tear-offs,
+/// method extractors and code source maps.
 ///
 /// * Public `dart:` classes: annotated as before (callable, and extendable and
-///   overridable unless final, sealed; see [_isClosedToPatches]). Their private
-///   members are not annotated: another library cannot override or call them.
-/// * Private `dart:` classes: no class annotation. They are retained only if the
-///   base program allocates them (normal reachability), for example through
+///   overridable unless final, sealed; see [_isClosedToPatches]).
+/// * Private `dart:` classes and members stay unannotated unless required
+///   below. Normal reachability retains classes allocated by the base, e.g.
 ///   `List()` returning a `_GrowableList` or `Float32List(n)` returning a
 ///   `_Float32List`.
 /// * Public instance members of private `dart:` classes are annotated
@@ -61,8 +58,10 @@ import 'package:vm/modular/transformations/pragma.dart'
 ///   constructor: constants created by a patch (`Endian.little`,
 ///   `Abi.macosArm64` with its private `_OS`, enum values) refer to the class
 ///   and to every field by name.
-/// * Private top-level members and private statics of `dart:` libraries are
-///   not annotated, except those the bytecode compiler itself references
+/// * A patch can apply a public SDK mixin. The CFE copies its instance
+///   members into the application, including references to private helpers
+///   such as `ListBase._compareAny`. Keep those direct targets callable.
+/// * The bytecode compiler itself references some private declarations
 ///   ([_bytecodeSdkDependencies], string interpolation, `async`, late
 ///   variables, ...). `pkg/vm/test/transformations/` checks that list against
 ///   `dart2bytecode`'s `LibraryIndex` lookups.
@@ -72,6 +71,10 @@ void annotateShorebirdStructuralComponent(
 ) {
   final extendable = pragmaConstant(coreTypes, dynModuleExtendablePragmaName);
   final callable = pragmaConstant(coreTypes, dynModuleCallablePragmaName);
+  final usedAsType = pragmaConstant(
+    coreTypes,
+    dynModuleCanBeUsedAsTypePragmaName,
+  );
   final overridable = pragmaConstant(
     coreTypes,
     dynModuleCanBeOverriddenPragmaName,
@@ -81,6 +84,7 @@ void annotateShorebirdStructuralComponent(
     dynModuleDynamicallyCallablePragmaName,
   );
   final publicSelectors = _PublicSelectors();
+  final mixinDependencies = _SdkMixinDependencies();
   // The CFE resolves calls to a redirecting factory (`factory MapEntry(k, v) =
   // MapEntry._`) to its target, so a patch refers to the (possibly private)
   // target constructor and its class directly.
@@ -89,6 +93,10 @@ void annotateShorebirdStructuralComponent(
   for (final library in component.libraries) {
     if (!library.importUri.isScheme('dart')) continue;
     for (final cls in library.classes) {
+      if ((cls.isMixinClass || cls.isMixinDeclaration) &&
+          !_isClosedToPatches(cls)) {
+        mixinDependencies.collect(cls);
+      }
       for (final procedure in cls.procedures) {
         if (!procedure.isRedirectingFactory) continue;
         final target = procedure.function.redirectingFactoryTarget?.target;
@@ -118,14 +126,19 @@ void annotateShorebirdStructuralComponent(
       if (!isPrivateCoreClass ||
           isOpenPrivateClass ||
           isConstClass ||
-          redirectionTargetClasses.contains(cls)) {
+          redirectionTargetClasses.contains(cls) ||
+          mixinDependencies.constructorClasses.contains(cls)) {
         cls.addAnnotation(ConstantExpression(callable));
+      } else if (mixinDependencies.types.contains(cls)) {
+        // A copied type reference alone does not allocate the class.
+        cls.addAnnotation(ConstantExpression(usedAsType));
       }
       for (final member in cls.members) {
         final isRequired =
             required.hasMember(cls.name, member.name.text) ||
             (isOpenPrivateClass && !member.isInstanceMember) ||
             redirectionTargets.contains(member) ||
+            mixinDependencies.members.contains(member) ||
             // A patch can create constants of a class with a const
             // constructor (`Endian.little`, `Abi.macosArm64`, enum values);
             // the bytecode refers to every instance field by name.
@@ -156,7 +169,8 @@ void annotateShorebirdStructuralComponent(
     for (final member in library.members) {
       if (isCoreLibrary &&
           (member.name.isPrivate || member.name.text.startsWith('_')) &&
-          !required.hasMember('', member.name.text)) {
+          !required.hasMember('', member.name.text) &&
+          !mixinDependencies.members.contains(member)) {
         continue;
       }
       member.addAnnotation(ConstantExpression(callable));
@@ -167,6 +181,50 @@ void annotateShorebirdStructuralComponent(
 /// Whether code outside the declaring `dart:` library can never subtype [cls].
 bool _isClosedToPatches(Class cls) =>
     cls.name.startsWith('_') || cls.isFinal || cls.isSealed;
+
+/// A patch may introduce the first application of an SDK mixin. Scan the
+/// declarations that mixin_full_resolution.dart copies, including private
+/// members, without following references into the bodies of SDK helpers.
+class _SdkMixinDependencies extends RecursiveVisitor {
+  final members = Set<Member>.identity();
+  final constructorClasses = Set<Class>.identity();
+  final types = Set<Class>.identity();
+  final _visitedConstants = Set<Constant>.identity();
+
+  void collect(Class cls) {
+    for (final field in cls.fields) {
+      if (!field.isStatic) field.accept(this);
+    }
+    for (final procedure in cls.procedures) {
+      if (procedure.isStatic ||
+          procedure.isSynthetic ||
+          procedure.isForwardingStub ||
+          procedure.isFactory ||
+          procedure.isNoSuchMethodForwarder) {
+        continue;
+      }
+      procedure.accept(this);
+    }
+  }
+
+  @override
+  void visitClassReference(Class node) {
+    if (node.enclosingLibrary.importUri.isScheme('dart')) types.add(node);
+  }
+
+  @override
+  void defaultMemberReference(Member node) {
+    if (!node.enclosingLibrary.importUri.isScheme('dart')) return;
+    members.add(node);
+    if (node is Constructor) constructorClasses.add(node.enclosingClass);
+  }
+
+  @override
+  void defaultConstantReference(Constant node) {
+    // This visits tear-off targets and the fields and values of instances.
+    if (_visitedConstants.add(node)) node.visitChildren(this);
+  }
+}
 
 /// Private `dart:` declarations that the compilers of a patch (the CFE and VM
 /// kernel lowerings and `dart2bytecode`) reference by name, as `Class` (the

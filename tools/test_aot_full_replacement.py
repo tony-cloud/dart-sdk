@@ -24,6 +24,7 @@ import sys
 import tempfile
 
 BASE = r'''
+import 'dart:collection';
 import 'dart:isolate';
 import 'removed.dart';
 
@@ -53,6 +54,7 @@ int constants() => 1;
 int layouts() => 1;
 int inheritance() => 1;
 int callback() => 1;
+int collections() => sortedDigits();
 Object? held;
 int cache() { held = Existing<int>(11); return 1; }
 int readCache() => (held as Existing<int>).old;
@@ -79,6 +81,7 @@ int readStreamUnexpectedErrors() => 0;
 
 UPDATED = r'''
 import 'dart:async';
+import 'dart:collection';
 import 'dart:isolate';
 import 'added.dart';
 
@@ -139,6 +142,16 @@ int inheritance() {
   return value.read();
 }
 int callback() => <int>[3, 1, 2].map((n) => n + addedValue()).reduce((a, b) => a + b);
+class AddedMap with MapMixin<int, int> {
+  final _data = <int, int>{1: 4, 2: 5};
+  int? operator [](Object? key) => _data[key];
+  void operator []=(int key, int value) => _data[key] = value;
+  Iterable<int> get keys => _data.keys;
+  int? remove(Object? key) => _data.remove(key);
+  void clear() => _data.clear();
+}
+int collections() => AddedMap().values.fold<int>(
+    sortedDigits(), (digits, value) => digits * 10 + value);
 Object? held;
 int cache() { held = <Object>[const Existing<int>(11), Mutable()]; return 1; }
 int readCache() {
@@ -280,6 +293,22 @@ int readStreamAfterCancelRuns() => streamAfterCancelRuns;
 int readStreamUnexpectedErrors() => streamUnexpectedErrors;
 '''
 
+# ListBase.sort tears off its private comparator in both domains. Only the
+# update mixes in MapBase, whose values getter constructs a private SDK view.
+COLLECTIONS = r'''
+class Numbers with ListMixin<int> {
+  final _data = <int>[3, 1, 2];
+  int get length => _data.length;
+  set length(int value) => _data.length = value;
+  int operator [](int index) => _data[index];
+  void operator []=(int index, int value) => _data[index] = value;
+}
+int sortedDigits() {
+  final numbers = Numbers()..sort();
+  return numbers[0] * 100 + numbers[1] * 10 + numbers[2];
+}
+'''
+
 # This consumer remains byte-for-byte unchanged across the replacement. In
 # particular, its omitted constructor argument must use the new default, and
 # its constant references must resolve to new-domain canonical objects.
@@ -291,6 +320,7 @@ import 'export_only.dart';
 @pragma('vm:entry-point') int probeLayouts() => layouts();
 @pragma('vm:entry-point') int probeInheritance() => inheritance();
 @pragma('vm:entry-point') int probeCallback() => callback();
+@pragma('vm:entry-point') int probeCollections() => collections();
 @pragma('vm:entry-point') int probeCache() => cache();
 @pragma('vm:entry-point') int probeCached() => readCache();
 @pragma('vm:entry-point') void releaseHeld() => clearCache();
@@ -632,6 +662,7 @@ int main(int argc, char** argv) {
     RunEntrypoint();
     Expect("probe", 7);
     Expect("probeState", 15);
+    Expect("probeCollections", 123);
     ShutdownRoot();
     std::cout << mode << ": rejected; fresh group installed bundled base" << std::endl;
     return 0;
@@ -659,6 +690,7 @@ int main(int argc, char** argv) {
   if (mode == "base") {
     Expect("probe", 7);
     Expect("probeState", 15);
+    Expect("probeCollections", 123);
   } else {
     Expect("probe", 48);
     Expect("probeState", 150);
@@ -666,6 +698,7 @@ int main(int argc, char** argv) {
     Expect("probeLayouts", 40);
     Expect("probeInheritance", 34);
     Expect("probeCallback", 21);
+    Expect("probeCollections", 12345);
     auto updated_body = Dart_LookupLibrary(Dart_NewStringFromCString(argv[4]));
     Check(updated_body);
     Denied(Dart_GetNonNullableType(updated_body,
@@ -845,7 +878,7 @@ def main():
     with workspace as directory:
         work = Path(directory)
         source = work / 'body.dart'
-        source.write_text(BASE)
+        source.write_text(BASE + COLLECTIONS)
         driver = work / 'driver.dart'
         driver.write_text(DRIVER)
         # These have no declarations for PRODUCT dictionary pruning to retain.
@@ -919,7 +952,7 @@ def main():
         run(*legacy_compiler, '-o', plain_bytecode, driver)
         run(*legacy_compiler, '--shorebird-structural-patching',
             '-o', additive_bytecode, driver)
-        source.write_text(UPDATED)
+        source.write_text(UPDATED + COLLECTIONS)
         removed.unlink()
         patch = work / 'update.sbr'
         run(*bytecode, f'--patch-base={baseline}', '-o', patch, driver)

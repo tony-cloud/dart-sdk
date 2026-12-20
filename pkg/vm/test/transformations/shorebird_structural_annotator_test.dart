@@ -13,6 +13,7 @@ import 'package:vm/modular/transformations/pragma.dart'
     show
         dynModuleCallablePragmaName,
         dynModuleCanBeOverriddenPragmaName,
+        dynModuleCanBeUsedAsTypePragmaName,
         dynModuleDynamicallyCallablePragmaName,
         dynModuleExtendablePragmaName;
 import 'package:vm/transformations/dynamic_interface_annotator.dart'
@@ -131,6 +132,90 @@ main() {
   Member? member(Class cls, String name) =>
       cls.members.where((m) => m.name.text == name).firstOrNull;
 
+  test('copied SDK mixin members keep their private dependencies', () {
+    final list = coreClass('dart:collection', 'ListBase');
+    final map = coreClass('dart:collection', 'MapBase');
+    final values = coreClass('dart:collection', '_MapBaseValueIterable');
+    final entry = coreClass('dart:collection', 'LinkedListEntry');
+    expect(
+      pragmaNames(values.annotations),
+      contains(dynModuleCallablePragmaName),
+    );
+    for (final target in [
+      member(list, '_compareAny')!,
+      values.constructors.singleWhere((c) => c.name.text.isEmpty),
+      member(entry, '_list')!,
+      member(entry, '_next')!,
+    ]) {
+      expect(
+        pragmaNames(target.annotations),
+        contains(dynModuleCallablePragmaName),
+        reason: '$target is referenced by a copied instance member',
+      );
+    }
+    // Only a static method of MapBase uses _id. Neither is copied.
+    expect(pragmaNames(member(map, '_id')!.annotations), isEmpty);
+    // Stream.timeout declares a local of this type without allocating it.
+    final controller = coreClass('dart:async', '_StreamControllerBase');
+    expect(pragmaNames(controller.annotations), {
+      dynModuleCanBeUsedAsTypePragmaName,
+    });
+  });
+
+  test('a patch can be the first to apply an SDK mixin', () {
+    final uri = Uri.parse('dart:patch_only');
+    final library = Library(uri, fileUri: uri);
+    Procedure helper(String name, Expression result) => Procedure(
+      Name(name, library),
+      ProcedureKind.Method,
+      FunctionNode(ReturnStatement(result)),
+      isStatic: true,
+      fileUri: uri,
+    );
+    final indirect = helper('_indirect', NullLiteral());
+    final direct = helper('_direct', StaticInvocation(indirect, Arguments([])));
+    library
+      ..addProcedure(indirect)
+      ..addProcedure(direct);
+
+    // The field initializer holds a tear-off nested in an instance constant.
+    final callback = Field.immutable(
+      Name('_callback', library),
+      isFinal: true,
+      fileUri: uri,
+    );
+    final box = Class(name: '_Box', fileUri: uri, fields: [callback]);
+    final initializer = InstanceConstant(box.reference, [], {
+      callback.fieldReference: StaticTearOffConstant(direct),
+    });
+    final mixin = Class(name: 'Mixin', fileUri: uri)
+      ..isMixinDeclaration = true
+      ..addField(
+        Field.immutable(
+          Name('_box', library),
+          initializer: ConstantExpression(initializer),
+          isFinal: true,
+          fileUri: uri,
+        ),
+      );
+    library
+      ..addClass(box)
+      ..addClass(mixin);
+    annotateShorebirdStructuralComponent(
+      Component(libraries: [library]),
+      CoreTypes(component),
+    );
+    expect(
+      pragmaNames(callback.annotations),
+      contains(dynModuleCallablePragmaName),
+    );
+    expect(
+      pragmaNames(direct.annotations),
+      contains(dynModuleCallablePragmaName),
+    );
+    expect(pragmaNames(indirect.annotations), isEmpty);
+  });
+
   test('private dart: classes are not callable roots', () {
     final string = coreClass('dart:core', '_StringBase');
     expect(
@@ -212,6 +297,15 @@ main() {
   });
 
   test('public dart: classes keep public members, drop private ones', () {
+    // Direct references in ListBase and LinkedListEntry instance methods.
+    final mixinTargets = <Member>{
+      for (final name in ['_closeGap', '_compareAny', '_filter'])
+        member(coreClass('dart:collection', 'ListBase'), name)!,
+      for (final name in ['_list', '_next', '_previous'])
+        member(coreClass('dart:collection', 'LinkedListEntry'), name)!,
+      for (final name in ['_insertBefore', '_unlink'])
+        member(coreClass('dart:collection', 'LinkedList'), name)!,
+    };
     final redirectionTargets = <Member>{
       for (final lib in component.libraries.where(
         (l) => l.importUri.isScheme('dart'),
@@ -247,6 +341,14 @@ main() {
           continue;
         }
         if (redirectionTargets.contains(m)) continue;
+        if (mixinTargets.contains(m)) {
+          expect(
+            pragmaNames(m.annotations),
+            contains(dynModuleCallablePragmaName),
+            reason: '$m is a direct dependency of an SDK mixin',
+          );
+          continue;
+        }
         if (dependencies?.contains('${cls.name}.${m.name.text}') ?? false) {
           continue;
         }
