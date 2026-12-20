@@ -1705,6 +1705,40 @@ ISOLATE_UNIT_TEST_CASE(CSE_Redefinitions) {
                             it.ArgumentAt(2)->OriginalDefinition() == load0);
 }
 
+ISOLATE_UNIT_TEST_CASE(AllocationSinking_StoreIndexedIntoView) {
+  CompilerState S(thread, /*is_aot=*/false, /*is_optimizing=*/true);
+  FlowGraphBuilderHelper H;
+  auto* const graph = H.flow_graph();
+  const auto& lib = Library::Handle(Library::TypedDataLibrary());
+  const auto& view_cls = Class::ZoneHandle(
+      lib.LookupClassAllowPrivate(Symbols::_Uint8ArrayView()));
+  EXPECT(!view_cls.IsNull());
+  const auto& err = Error::Handle(view_cls.EnsureIsFinalized(thread));
+  EXPECT(err.IsNull());
+
+  AllocateObjectInstr* view;
+  StoreIndexedInstr* store;
+  {
+    compiler::BlockBuilder builder(graph, graph->graph_entry()->normal_entry());
+    view = builder.AddDefinition(
+        new AllocateObjectInstr(InstructionSource(), view_cls, DeoptId::kNone));
+    // A constant index does not imply the receiver has an allocation length.
+    store = builder.AddInstruction(new StoreIndexedInstr(
+        new Value(view), new Value(H.IntConstant(0)),
+        new Value(H.IntConstant(42)), kNoStoreBarrier, /*index_unboxed=*/false,
+        /*index_scale=*/1, kTypedDataUint8ArrayCid, kAlignedAccess,
+        DeoptId::kNone, InstructionSource()));
+    builder.AddReturn(new Value(H.IntConstant(0)));
+  }
+  H.FinishGraph();
+
+  AllocationSinking sinking(graph);
+  sinking.Optimize();
+  EXPECT_EQ(0, sinking.candidates().length());
+  EXPECT_EQ(view, store->array()->definition());
+  EXPECT_EQ(store, view->next());
+}
+
 ISOLATE_UNIT_TEST_CASE(AllocationSinking_NoViewDataMaterialization) {
   auto* const kFunctionName = "unalignedUint16";
   auto* const kInvokeNoDeoptName = "no_deopt";

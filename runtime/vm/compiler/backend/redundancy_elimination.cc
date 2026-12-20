@@ -3470,13 +3470,12 @@ bool AllocationSinking::IsSafeUse(Value* use, SafeUseCheck check_type) {
       return false;
     }
     if (use == store->array()) {
-      if (!store->index()->BindsToSmiConstant()) {
+      auto* const array_alloc = use->definition()->AsArrayAllocation();
+      if (array_alloc == nullptr || !store->index()->BindsToSmiConstant()) {
         return false;
       }
       const intptr_t index = store->index()->BoundSmiConstant();
-      if (index < 0 || index >= use->definition()
-                                    ->AsArrayAllocation()
-                                    ->GetConstantNumElements()) {
+      if (index < 0 || index >= array_alloc->GetConstantNumElements()) {
         return false;
       }
       if (auto* alloc_typed_data = use->definition()->AsAllocateTypedData()) {
