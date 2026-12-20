@@ -232,6 +232,19 @@ void RejectEnvelope(const std::string& path,
              std::strstr(Dart_GetError(h), message) != nullptr,
          Dart_GetError(h));
 }
+void RejectBeforeKey(const std::string& path,
+                     const Dart_AotPatchInstallOptions& options) {
+  const auto envelope = Read(path); Payload payload;
+  const auto previous_requests = key_requests;
+  const auto h = Dart_InstallAotPatch(envelope.data(), envelope.size(), &options,
+                                    &payload.bytes, &payload.length);
+  Denied(h, "mismatched bytecode profile envelope accepted");
+  Expect(payload.bytes == nullptr && payload.length == 0 &&
+             key_requests == previous_requests &&
+             (std::strstr(Dart_GetError(h), "bytecode_profile_id") != nullptr ||
+              std::strstr(Dart_GetError(h), "bytecode profile") != nullptr),
+         Dart_GetError(h));
+}
 void MakeRunnable(Dart_Isolate isolate) {
   Dart_ExitScope(); Dart_ExitIsolate();
   char* error = Dart_IsolateMakeRunnable(isolate);
@@ -591,6 +604,7 @@ int main(int argc, char** argv) {
     wrong_key = false;
     RejectEnvelope(envelopes + "/tampered.json", options, "AES-GCM decryption failed");
     RejectEnvelope(envelopes + "/expired.json", options, "offline license has expired");
+    RejectBeforeKey(envelopes + "/profile-mismatch.json", options);
     Expect(resolver_calls == 0 && asset_opens == 0 && missing_calls == 0 &&
                reinterpret_cast<int64_t (*)()>(Required("FullCalls"))() == 0,
            "envelope validation executed native application code");

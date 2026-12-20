@@ -32,7 +32,8 @@ from native_ffi_test_support import (
     preparation_host, capture_original_inputs, defer_product, write_prepared_manifest)
 
 
-from test_aot_full_replacement import digest_artifact, host_abi
+from test_aot_full_replacement import (
+    bytecode_profile_id, digest_artifact, host_abi)
 
 
 def parse_strict_macos_signature(details, entitlements):
@@ -192,6 +193,9 @@ def main():
     parser.add_argument('--envelope-producer', type=Path)
     parser.add_argument('--envelope-dart', type=Path)
     parser.add_argument('--envelope-packages', type=Path)
+    parser.add_argument('--bytecode-profile', type=Path,
+                        help='hardened-diversified profile the SDK was built '
+                             'with (GN dart_bytecode_profile)')
     parser.add_argument('--macos-signing-identity',
                         help='Optional Developer ID Application identity: sign only a '
                         'private harness copy/fixtures with runtime and EMPTY entitlements')
@@ -347,9 +351,15 @@ def main():
         abi = host_abi(harness, gen_snapshot, platform_file, True,
                        target_machine='x86_64' if args.prepare_only else None)
         profile = ['--shorebird-full-replacement', f'--shorebird-host-abi={abi}']
+        profile_flags = ([f'--bytecode-profile={args.bytecode_profile.resolve()}']
+                         if args.bytecode_profile else [])
+        producer_flags = ([f'--bytecode-profile-id='
+                           f'{bytecode_profile_id(args.bytecode_profile)}']
+                          if args.bytecode_profile else [])
         common = [f'--packages={packages}', '-Ddart.vm.product=true',
                   f'--platform={platform_file}', *profile]
-        bytecode = [dart, root / 'pkg/dart2bytecode/bin/dart2bytecode.dart', *common]
+        bytecode = [dart, root / 'pkg/dart2bytecode/bin/dart2bytecode.dart',
+                    *common, *profile_flags]
         base = work / 'base.sbr'
         run(*bytecode, '-o', base, source, log=work / 'compile-base.log')
         kernel = work / 'native.dill'
@@ -385,13 +395,16 @@ def main():
                 raise AssertionError(f'Missing mandatory mutation producer dependency: {required}')
         mutation_dir = work / 'admission-mutations'
         run(dart, f'--packages={mutation_packages}', mutation_generator, update,
-            mutation_dir, log=work / 'admission-mutations.log')
+            mutation_dir,
+            *([args.bytecode_profile.resolve()] if args.bytecode_profile else []),
+            log=work / 'admission-mutations.log')
         mutation_cases, positive_cases = load_mutation_manifest(mutation_dir / 'cases.json')
 
         # These controls remain forbidden after ordinary FFI admission. Require
         # a diagnostic for the intended mechanism, never an arbitrary failure.
         negative_command = [dart, root / 'pkg/dart2bytecode/bin/dart2bytecode.dart',
-                            '-Ddart.vm.product=true', f'--platform={platform_file}', *profile]
+                            '-Ddart.vm.product=true', f'--platform={platform_file}',
+                            *profile, *profile_flags]
         for case, messages in (
             ('plain_external', ('External/native replacement definition',
                                 'rejects external/native definitions')),
@@ -429,9 +442,11 @@ def main():
             run(args.envelope_dart.resolve(),
                 f'--packages={args.envelope_packages.resolve()}',
                 args.envelope_producer.resolve(), base, payload, envelopes,
+                *producer_flags,
                 *(['--target-os=macos', '--target-arch=x64']
                   if args.prepare_only or (sys.platform == 'darwin' and platform.machine().lower() in ('x86_64', 'amd64')) else []))
-            for name in ('valid.json', 'tampered.json', 'expired.json'):
+            for name in ('valid.json', 'tampered.json', 'expired.json',
+                         'profile-mismatch.json'):
                 if not (envelopes / name).is_file():
                     raise AssertionError(f'Envelope producer omitted {name}')
             for label, snapshot in snapshots:
@@ -452,6 +467,8 @@ def main():
             return
         acceptance = {
             'profile': 'PRODUCT full replacement', 'host_abi': abi,
+            'bytecode_profile_id': (bytecode_profile_id(args.bytecode_profile)
+                                    if args.bytecode_profile else None),
             'released_native_sha256': released_hash,
             'base_sha256': digest_artifact(base), 'update_sha256': digest_artifact(update),
             'native_baselines': [label for label, _ in snapshots],

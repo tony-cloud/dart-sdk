@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dart2bytecode/bytecode_profile.dart';
 import 'package:dart2bytecode/bytecode_serialization.dart';
 import 'package:dart2bytecode/constant_pool.dart';
 import 'package:dart2bytecode/dbc.dart';
@@ -17,24 +18,30 @@ import 'package:dart2bytecode/disassembler.dart';
 import 'package:vm/bytecode/full_replacement.dart';
 
 void main(List<String> arguments) {
-  if (arguments.length != 2) {
+  if (arguments.length != 2 && arguments.length != 3) {
     throw ArgumentError(
-      'Usage: full_replacement_admission_mutations.dart UPDATE.sbr OUTDIR',
+      'Usage: full_replacement_admission_mutations.dart UPDATE.sbr OUTDIR [PROFILE.json]',
     );
   }
+  final profile = arguments.length == 3
+      ? BytecodeProfile.load(arguments[2])
+      : null;
   final original = decodeShorebirdReplacement(
     File(arguments[0]).readAsBytesSync(),
   );
   final directory = Directory(arguments[1]).absolute
     ..createSync(recursive: true);
   final cases = <Map<String, Object>>[];
-  Component read() =>
-      Component.read(BufferedReader(LinkReader(), original.component));
-  Uint8List write(Component component) {
+  Component read() => Component.read(
+    BufferedReader(LinkReader(), original.component, profile: profile),
+  );
+  Uint8List write(Component component, {BytecodeProfile? useProfile, bool overrideProfile = false}) {
+    final activeProfile = overrideProfile ? useProfile : profile;
     final writer = BufferedWriter(
       component.stringTable,
       component.objectTable,
       LinkWriter(),
+      profile: activeProfile,
     );
     component.write(writer);
     return writer.getContents();
@@ -97,6 +104,69 @@ void main(List<String> arguments) {
     code.forwardingStubTargetCpIndex,
     code.defaultFunctionTypeArgsCpIndex,
   );
+  Uint8List writeWithRawWireBytes(
+    Component component,
+    FunctionDeclaration target,
+    List<int> rawWireBytes,
+  ) {
+    if (profile == null) {
+      throw StateError('Raw wire patching is only used for profiled components.');
+    }
+    final placeholder = Uint8List.fromList(
+      List<int>.filled(rawWireBytes.length, Opcode.kTrap.index),
+    );
+    final updated = withBytes(target.code!, placeholder);
+    replace(component, target, code: updated);
+    final linkWriter = LinkWriter();
+    final writer = BufferedWriter(
+      component.stringTable,
+      component.objectTable,
+      linkWriter,
+      profile: profile,
+    );
+    component.write(writer);
+    final bytes = Uint8List.fromList(writer.getContents());
+    final sectionTable = 8 + BytecodeProfile.digestLength;
+    final codesOffset = ByteData.sublistView(
+      bytes,
+    ).getUint32(sectionTable + 7 * 8 + 4, Endian.little);
+    final prefix = BufferedWriter(
+      component.stringTable,
+      component.objectTable,
+      linkWriter,
+      profile: profile,
+    );
+    prefix.writePackedUInt30(updated.flags);
+    if (updated.parameterFlags != null) {
+      prefix.writePackedUInt30(updated.parameterFlags!.length);
+      for (final flag in updated.parameterFlags!) {
+        prefix.writePackedUInt30(flag);
+      }
+    }
+    if (updated.forwardingStubTargetCpIndex != null) {
+      prefix.writePackedUInt30(updated.forwardingStubTargetCpIndex!);
+    }
+    if (updated.defaultFunctionTypeArgsCpIndex != null) {
+      prefix.writePackedUInt30(updated.defaultFunctionTypeArgsCpIndex!);
+    }
+    if (updated.hasClosures) {
+      prefix.writePackedUInt30(updated.closures.length);
+      for (final closure in updated.closures) {
+        closure.write(prefix);
+      }
+    }
+    updated.constantPool.write(prefix);
+    prefix.writePackedUInt30(placeholder.length);
+    final pos = codesOffset + linkWriter.getOffset(updated) + prefix.offset;
+    final encodedPlaceholder = profile.encodeInstructions(placeholder);
+    for (var i = 0; i < encodedPlaceholder.length; ++i) {
+      if (bytes[pos + i] != encodedPlaceholder[i]) {
+        throw StateError('Failed to locate exact wire bytecode slice.');
+      }
+    }
+    bytes.setRange(pos, pos + rawWireBytes.length, rawWireBytes);
+    return bytes;
+  }
   Uint8List wrap(Uint8List payload) {
     final m = original.manifest;
     return encodeShorebirdReplacement(
@@ -314,18 +384,51 @@ void main(List<String> arguments) {
   add('external-pool', 'cannot contain native pools', (c) {
     native(c).code!.constantPool.addExternalCall();
   });
+  void addRaw(
+    String name,
+    String diagnostic,
+    Uint8List payload, {
+    bool poisoned = true,
+  }) {
+    final path = '${directory.path}/$name.sbr';
+    File(path).writeAsBytesSync(wrap(payload));
+    cases.add({
+      'name': name,
+      'path': path,
+      'diagnostic': diagnostic,
+      'poisoned': poisoned,
+    });
+  }
   for (final entry in {
     'external-opcode': Opcode.kExternalCall.index,
     'external-wide-opcode': Opcode.kExternalCall_Wide.index,
     'unknown-opcode': 255,
   }.entries) {
-    add(entry.key, 'Unsupported or truncated replacement opcode.', (c) {
-      final code = native(c).code!;
+    if (profile == null) {
+      add(entry.key, 'Unsupported or truncated replacement opcode.', (c) {
+        final code = native(c).code!;
+        final call = BytecodeDisassembler()
+            .decode(code.bytecodes)
+            .firstWhere((i) => i.opcode == Opcode.kFfiCall);
+        code.bytecodes[call.pc] = entry.value;
+      });
+    } else {
+      final c = read();
+      final f = native(c);
+      final code = f.code!;
       final call = BytecodeDisassembler()
           .decode(code.bytecodes)
           .firstWhere((i) => i.opcode == Opcode.kFfiCall);
-      code.bytecodes[call.pc] = entry.value;
-    });
+      final wire = profile.encodeInstructions(code.bytecodes);
+      wire[call.pc] = entry.value == 255
+          ? 255
+          : profile.encode(Opcode.values[entry.value]);
+      addRaw(
+        entry.key,
+        'Unsupported or truncated replacement opcode.',
+        writeWithRawWireBytes(c, f, wire),
+      );
+    }
   }
   for (final entry in {
     'truncated-ffi': Opcode.kFfiCall,
@@ -333,10 +436,53 @@ void main(List<String> arguments) {
     'truncated-resolve': Opcode.kResolveNativeFunction,
     'truncated-wide-resolve': Opcode.kResolveNativeFunction_Wide,
   }.entries) {
-    add(entry.key, 'Unsupported or truncated replacement opcode.', (c) {
+    if (profile == null) {
+      add(entry.key, 'Unsupported or truncated replacement opcode.', (c) {
+        final f = native(c);
+        replace(c, f, code: withBytes(f.code!, [entry.value.index]));
+      });
+    } else {
+      final c = read();
       final f = native(c);
-      replace(c, f, code: withBytes(f.code!, [entry.value.index]));
-    });
+      addRaw(
+        entry.key,
+        'Unsupported or truncated replacement opcode.',
+        writeWithRawWireBytes(c, f, [profile.encode(entry.value)]),
+      );
+    }
+  }
+  if (profile != null) {
+    addRaw(
+      'canonical-in-diversified',
+      'Dart bytecode patch profile does not match this VM.',
+      write(read(), useProfile: null, overrideProfile: true),
+      poisoned: false,
+    );
+    final wrongDigest = Uint8List.fromList(original.component);
+    wrongDigest[8] ^= 1;
+    addRaw(
+      'wrong-profile-digest',
+      'Dart bytecode patch profile does not match this VM.',
+      wrongDigest,
+      poisoned: false,
+    );
+  } else {
+    final profiled = BytesBuilder()
+      ..add(
+        (ByteData(4)
+              ..setUint32(0, BytecodeProfile.profiledMagicValue, Endian.little))
+            .buffer
+            .asUint8List(),
+      )
+      ..add(original.component.sublist(4, 8))
+      ..add(Uint8List(BytecodeProfile.digestLength))
+      ..add(original.component.sublist(8));
+    addRaw(
+      'profiled-in-canonical',
+      'Dart bytecode patch profile does not match this VM.',
+      profiled.takeBytes(),
+      poisoned: false,
+    );
   }
   add('closure-missing-pragma', 'Missing full replacement FFI pragma.', (c) {
     final code = c.codes.firstWhere(
