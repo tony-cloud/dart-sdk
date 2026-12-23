@@ -16,7 +16,7 @@
 /// (scripts/diversification_profile.py).
 library;
 
-import 'dart:convert' show jsonDecode, jsonEncode, utf8;
+import 'dart:convert' show jsonEncode, utf8;
 import 'dart:io' show File, FileSystemException;
 import 'dart:typed_data';
 
@@ -41,6 +41,9 @@ class BytecodeProfile {
   static const int contractVersion = 3;
   static const String scheme = 'opcode-permutation-v1';
   static const int maxFixedPoints = 16;
+
+  /// Maximum size in bytes of a diversification profile document.
+  static const int maxProfileBytes = 8192;
 
   /// Number of public opcodes the permutation covers.
   static final int opcodeCount = Opcode.values.length;
@@ -69,7 +72,13 @@ class BytecodeProfile {
   static BytecodeProfile load(String path) {
     final List<int> bytes;
     try {
-      bytes = File(path).readAsBytesSync();
+      final file = File(path);
+      if (file.lengthSync() > maxProfileBytes) {
+        throw BytecodeProfileException(
+          'profile exceeds $maxProfileBytes bytes',
+        );
+      }
+      bytes = file.readAsBytesSync();
     } on FileSystemException catch (error) {
       throw BytecodeProfileException('cannot read $path: ${error.message}');
     }
@@ -79,12 +88,22 @@ class BytecodeProfile {
   /// Parses and validates a profile document (any JSON formatting; the id is
   /// computed over its canonical form).
   factory BytecodeProfile.parse(List<int> bytes) {
-    final Object? document;
-    try {
-      document = jsonDecode(utf8.decode(bytes));
-    } on FormatException catch (error) {
-      throw BytecodeProfileException('not JSON: ${error.message}');
+    if (bytes.length > maxProfileBytes) {
+      throw BytecodeProfileException(
+        'profile exceeds $maxProfileBytes bytes',
+      );
     }
+    for (int i = 0; i < bytes.length; i++) {
+      final b = bytes[i];
+      if (b != 0x09 && b != 0x0A && b != 0x0D && (b < 0x20 || b > 0x7E)) {
+        throw BytecodeProfileException(
+          'profile must contain only printable ASCII and JSON whitespace',
+        );
+      }
+    }
+    final Object? document = _ProfileJsonParser(
+      String.fromCharCodes(bytes),
+    ).parse();
     if (document is! Map<String, Object?>) {
       throw BytecodeProfileException('not a JSON object');
     }
@@ -94,8 +113,10 @@ class BytecodeProfile {
       'bytecode',
       'native_layout',
     }, r'$');
+    final version = document['contract_version'];
     if (document['schema'] != schema ||
-        document['contract_version'] != contractVersion) {
+        version is! int ||
+        version != contractVersion) {
       throw BytecodeProfileException(
         'not a contract v3 diversification profile',
       );
@@ -113,8 +134,10 @@ class BytecodeProfile {
       'opcode_table_sha256',
       'wire_opcodes',
     }, r'$.bytecode');
+    final formatVersion = bytecode['format_version'];
     if (bytecode['scheme'] != scheme ||
-        bytecode['format_version'] != bytecodeFormatVersion) {
+        formatVersion is! int ||
+        formatVersion != bytecodeFormatVersion) {
       throw BytecodeProfileException('unsupported scheme or format version');
     }
     if (bytecode['opcode_table_sha256'] != opcodeTableSha256()) {
@@ -187,6 +210,14 @@ class BytecodeProfile {
 
   /// Decodes wire instructions of this profile into canonical instructions.
   Uint8List decodeInstructions(List<int> wire) {
+    if (wire is! Uint8List) {
+      for (int i = 0; i < wire.length; i++) {
+        final b = wire[i];
+        if (b < 0 || b > 255) {
+          throw FormatException('Invalid bytecode byte $b.');
+        }
+      }
+    }
     final out = Uint8List.fromList(wire);
     for (int pos = 0; pos < out.length;) {
       final opcode = decode(out[pos]);
@@ -197,7 +228,7 @@ class BytecodeProfile {
   }
 
   static Opcode _canonicalOpcode(int byte) {
-    if (byte >= Opcode.values.length) {
+    if (byte < 0 || byte >= Opcode.values.length) {
       throw FormatException('Invalid bytecode opcode byte $byte.');
     }
     return Opcode.values[byte];
@@ -250,5 +281,264 @@ class BytecodeProfile {
     }
 
     return jsonEncode(normalize(value));
+  }
+}
+
+/// Strict RFC 8259 JSON parser for diversification profiles that rejects
+/// duplicate object keys (including via `\uXXXX` escapes), control characters,
+/// non-ASCII escapes, deep nesting, and trailing tokens.
+class _ProfileJsonParser {
+  static const int _maxDepth = 8;
+
+  final String _text;
+  int _pos = 0;
+
+  _ProfileJsonParser(this._text);
+
+  Object? parse() {
+    _skipWhitespace();
+    final value = _parseValue(0);
+    _skipWhitespace();
+    if (_pos != _text.length) {
+      throw BytecodeProfileException('not JSON: trailing content');
+    }
+    return value;
+  }
+
+  Object? _parseValue(int depth) {
+    if (depth > _maxDepth) {
+      throw BytecodeProfileException('not JSON: nesting too deep');
+    }
+    if (_pos >= _text.length) {
+      throw BytecodeProfileException('not JSON: unexpected end of input');
+    }
+    switch (_text.codeUnitAt(_pos)) {
+      case 0x7B: // {
+        return _parseObject(depth + 1);
+      case 0x5B: // [
+        return _parseArray(depth + 1);
+      case 0x22: // "
+        return _parseString();
+      case 0x6E: // n
+        return _expectLiteral('null', null);
+      case 0x74: // t
+        return _expectLiteral('true', true);
+      case 0x66: // f
+        return _expectLiteral('false', false);
+      case 0x2D: // -
+      case >= 0x30 && <= 0x39:
+        return _parseNumber();
+      default:
+        throw BytecodeProfileException('not JSON: unexpected character');
+    }
+  }
+
+  Map<String, Object?> _parseObject(int depth) {
+    _pos++; // '{'
+    final result = <String, Object?>{};
+    _skipWhitespace();
+    if (_pos < _text.length && _text.codeUnitAt(_pos) == 0x7D) {
+      _pos++;
+      return result;
+    }
+    while (true) {
+      _skipWhitespace();
+      if (_pos >= _text.length || _text.codeUnitAt(_pos) != 0x22) {
+        throw BytecodeProfileException('not JSON: expected string key');
+      }
+      final key = _parseString();
+      if (result.containsKey(key)) {
+        throw BytecodeProfileException('duplicate JSON key "$key"');
+      }
+      _skipWhitespace();
+      if (_pos >= _text.length || _text.codeUnitAt(_pos) != 0x3A) {
+        throw BytecodeProfileException('not JSON: expected ":"');
+      }
+      _pos++;
+      _skipWhitespace();
+      result[key] = _parseValue(depth);
+      _skipWhitespace();
+      if (_pos >= _text.length) {
+        throw BytecodeProfileException('not JSON: unterminated object');
+      }
+      final ch = _text.codeUnitAt(_pos++);
+      if (ch == 0x7D) return result; // '}'
+      if (ch != 0x2C) {
+        throw BytecodeProfileException('not JSON: expected "," or "}"');
+      }
+    }
+  }
+
+  List<Object?> _parseArray(int depth) {
+    _pos++; // '['
+    final result = <Object?>[];
+    _skipWhitespace();
+    if (_pos < _text.length && _text.codeUnitAt(_pos) == 0x5D) {
+      _pos++;
+      return result;
+    }
+    while (true) {
+      _skipWhitespace();
+      result.add(_parseValue(depth));
+      _skipWhitespace();
+      if (_pos >= _text.length) {
+        throw BytecodeProfileException('not JSON: unterminated array');
+      }
+      final ch = _text.codeUnitAt(_pos++);
+      if (ch == 0x5D) return result; // ']'
+      if (ch != 0x2C) {
+        throw BytecodeProfileException('not JSON: expected "," or "]"');
+      }
+    }
+  }
+
+  String _parseString() {
+    _pos++; // '"'
+    final buffer = StringBuffer();
+    while (_pos < _text.length) {
+      final ch = _text.codeUnitAt(_pos++);
+      if (ch == 0x22) return buffer.toString(); // '"'
+      if (ch < 0x20 || ch > 0x7E) {
+        throw BytecodeProfileException(
+          'profile strings must contain only printable ASCII',
+        );
+      }
+      if (ch == 0x5C) {
+        // '\'
+        if (_pos >= _text.length) {
+          throw BytecodeProfileException('not JSON: unterminated escape');
+        }
+        final esc = _text.codeUnitAt(_pos++);
+        switch (esc) {
+          case 0x22: // "
+          case 0x5C: // \
+          case 0x2F: // /
+            buffer.writeCharCode(esc);
+          case 0x75: // u
+            final codeUnit = _parseHex4();
+            if (codeUnit < 0x20 || codeUnit > 0x7E) {
+              throw BytecodeProfileException(
+                'profile strings must contain only printable ASCII',
+              );
+            }
+            buffer.writeCharCode(codeUnit);
+          default:
+            throw BytecodeProfileException(
+              'disallowed escape sequence in profile JSON',
+            );
+        }
+      } else {
+        buffer.writeCharCode(ch);
+      }
+    }
+    throw BytecodeProfileException('not JSON: unterminated string');
+  }
+
+  int _parseHex4() {
+    if (_text.length - _pos < 4) {
+      throw BytecodeProfileException('not JSON: truncated \\u escape');
+    }
+    int value = 0;
+    for (int i = 0; i < 4; i++) {
+      final ch = _text.codeUnitAt(_pos++);
+      value <<= 4;
+      if (ch >= 0x30 && ch <= 0x39) {
+        value |= ch - 0x30;
+      } else if (ch >= 0x61 && ch <= 0x66) {
+        value |= ch - 0x61 + 10;
+      } else if (ch >= 0x41 && ch <= 0x46) {
+        value |= ch - 0x41 + 10;
+      } else {
+        throw BytecodeProfileException('not JSON: invalid hex digit');
+      }
+    }
+    return value;
+  }
+
+  Object? _expectLiteral(String literal, Object? value) {
+    if (_text.length - _pos < literal.length ||
+        !_text.startsWith(literal, _pos)) {
+      throw BytecodeProfileException('not JSON: invalid literal');
+    }
+    _pos += literal.length;
+    return value;
+  }
+
+  num _parseNumber() {
+    final start = _pos;
+    if (_pos < _text.length && _text.codeUnitAt(_pos) == 0x2D) {
+      _pos++;
+    }
+    if (_pos >= _text.length) {
+      throw BytecodeProfileException('not JSON: invalid number');
+    }
+    final first = _text.codeUnitAt(_pos);
+    if (first == 0x30) {
+      _pos++;
+    } else if (first >= 0x31 && first <= 0x39) {
+      _pos++;
+      while (_pos < _text.length && _isDigit(_text.codeUnitAt(_pos))) {
+        _pos++;
+      }
+    } else {
+      throw BytecodeProfileException('not JSON: invalid number');
+    }
+    bool isFloat = false;
+    if (_pos < _text.length && _text.codeUnitAt(_pos) == 0x2E) {
+      isFloat = true;
+      _pos++;
+      final fracStart = _pos;
+      while (_pos < _text.length && _isDigit(_text.codeUnitAt(_pos))) {
+        _pos++;
+      }
+      if (_pos == fracStart) {
+        throw BytecodeProfileException('not JSON: invalid fraction');
+      }
+    }
+    if (_pos < _text.length &&
+        (_text.codeUnitAt(_pos) == 0x65 || _text.codeUnitAt(_pos) == 0x45)) {
+      isFloat = true;
+      _pos++;
+      if (_pos < _text.length &&
+          (_text.codeUnitAt(_pos) == 0x2B || _text.codeUnitAt(_pos) == 0x2D)) {
+        _pos++;
+      }
+      final expStart = _pos;
+      while (_pos < _text.length && _isDigit(_text.codeUnitAt(_pos))) {
+        _pos++;
+      }
+      if (_pos == expStart) {
+        throw BytecodeProfileException('not JSON: invalid exponent');
+      }
+    }
+    final slice = _text.substring(start, _pos);
+    if (isFloat) {
+      final parsed = double.tryParse(slice);
+      if (parsed == null) {
+        throw BytecodeProfileException('not JSON: invalid number');
+      }
+      return parsed;
+    }
+    final parsed = int.tryParse(slice);
+    if (parsed == null) {
+      throw BytecodeProfileException('not JSON: integer out of range');
+    }
+    return parsed;
+  }
+
+  static bool _isDigit(int ch) => ch >= 0x30 && ch <= 0x39;
+
+  void _skipWhitespace() {
+    while (_pos < _text.length) {
+      switch (_text.codeUnitAt(_pos)) {
+        case 0x09:
+        case 0x0A:
+        case 0x0D:
+        case 0x20:
+          _pos++;
+        default:
+          return;
+      }
+    }
   }
 }

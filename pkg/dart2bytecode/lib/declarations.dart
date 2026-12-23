@@ -1584,9 +1584,11 @@ class Component {
 
   Component.read(BufferedReader reader) {
     final int start = reader.offset;
+    final int componentSize = reader.length - start;
+    final profile = reader.profile;
+    final int componentHeaderSize = headerSizeFor(profile);
 
     final int magic = reader.readUInt32();
-    final profile = reader.profile;
     if (magic == BytecodeProfile.profiledMagicValue && profile == null) {
       throw const FormatException(
         'Profiled (DBP3) bytecode needs its --bytecode-profile.',
@@ -1599,74 +1601,127 @@ class Component {
     }
     if (magic !=
         (profile == null ? magicValue : BytecodeProfile.profiledMagicValue)) {
-      throw 'Error: unexpected bytecode magic $magic';
+      throw FormatException('Unexpected bytecode magic $magic.');
     }
 
     final version = reader.readUInt32();
     if (version != bytecodeFormatVersion) {
-      throw 'Error: unexpected bytecode format version $version (expected $bytecodeFormatVersion)';
+      throw FormatException(
+        'Unexpected bytecode format version $version '
+        '(expected $bytecodeFormatVersion).',
+      );
     }
 
     if (profile != null) {
       final digest = reader.readBytesAsUint8List(BytecodeProfile.digestLength);
+      int difference = 0;
       for (int i = 0; i < BytecodeProfile.digestLength; i++) {
-        if (digest[i] != profile.digest[i]) {
-          throw const FormatException(
-            'Bytecode was produced for another bytecode profile.',
-          );
-        }
+        difference |= digest[i] ^ profile.digest[i];
+      }
+      if (difference != 0) {
+        throw const FormatException(
+          'Bytecode was produced for another bytecode profile.',
+        );
       }
     }
 
-    reader.readUInt32();
-    final stringTableOffset = reader.readUInt32();
+    if (componentSize < componentHeaderSize) {
+      throw const FormatException('Truncated bytecode component header.');
+    }
 
-    reader.readUInt32();
-    final objectTableOffset = reader.readUInt32();
+    final sectionNums = List<int>.filled(numSections, 0);
+    final sectionOffsets = List<int>.filled(numSections, 0);
+    for (int i = 0; i < numSections; ++i) {
+      sectionNums[i] = reader.readUInt32();
+      sectionOffsets[i] = reader.readUInt32();
+    }
 
-    reader.readUInt32();
-    final mainOffset = reader.readUInt32();
+    if (sectionNums[0] != 0 || sectionNums[1] != 0 || sectionNums[2] != 0) {
+      throw const FormatException(
+        'Unexpected non-zero item count in fixed bytecode section.',
+      );
+    }
+    if (sectionNums[3] != sectionNums[4]) {
+      throw const FormatException(
+        'Bytecode library index and libraries counts do not match.',
+      );
+    }
+    if (sectionOffsets[0] != componentHeaderSize) {
+      throw const FormatException('Invalid bytecode string table offset.');
+    }
 
-    final librariesNum = reader.readUInt32();
-    final libraryIndexOffset = reader.readUInt32();
+    int previousOffset = componentHeaderSize;
+    for (int i = 0; i < numSections; ++i) {
+      final int offset = sectionOffsets[i];
+      if (i == 2 && offset == 0) {
+        continue;
+      }
+      if (offset < previousOffset || offset > componentSize) {
+        throw const FormatException(
+          'Invalid or overlapping bytecode section offset.',
+        );
+      }
+      previousOffset = offset;
+    }
 
-    reader.readUInt32();
-    final librariesOffset = reader.readUInt32();
+    final sectionEnds = List<int>.filled(numSections, 0);
+    int nextEnd = componentSize;
+    for (int i = numSections - 1; i >= 0; --i) {
+      if (i == 2 && sectionOffsets[2] == 0) {
+        continue;
+      }
+      sectionEnds[i] = nextEnd;
+      final int sectionLength = nextEnd - sectionOffsets[i];
+      if (sectionNums[i] > sectionLength) {
+        throw const FormatException(
+          'Bytecode section item count exceeds section bounds.',
+        );
+      }
+      nextEnd = sectionOffsets[i];
+    }
 
-    final classesNum = reader.readUInt32();
-    final classesOffset = reader.readUInt32();
+    void checkSectionEnd(int sectionIndex) {
+      if (reader.offset != start + sectionEnds[sectionIndex]) {
+        throw const FormatException(
+          'Bytecode section does not match declared bounds.',
+        );
+      }
+    }
 
-    final membersNum = reader.readUInt32();
-    final membersOffset = reader.readUInt32();
-
-    final codesNum = reader.readUInt32();
-    final codesOffset = reader.readUInt32();
-
-    final sourcePositionsNum = reader.readUInt32();
-    final sourcePositionsOffset = reader.readUInt32();
-
-    final sourceFilesNum = reader.readUInt32();
-    final sourceFilesOffset = reader.readUInt32();
-
-    final lineStartsNum = reader.readUInt32();
-    final lineStartsOffset = reader.readUInt32();
-
-    final localVariablesNum = reader.readUInt32();
-    final localVariablesOffset = reader.readUInt32();
-
-    final recordedCoverageNum = reader.readUInt32();
-    final recordedCoverageOffset = reader.readUInt32();
-
-    final annotationsNum = reader.readUInt32();
-    final annotationsOffset = reader.readUInt32();
+    final stringTableOffset = sectionOffsets[0];
+    final objectTableOffset = sectionOffsets[1];
+    final mainOffset = sectionOffsets[2];
+    final librariesNum = sectionNums[3];
+    final libraryIndexOffset = sectionOffsets[3];
+    final librariesOffset = sectionOffsets[4];
+    final classesNum = sectionNums[5];
+    final classesOffset = sectionOffsets[5];
+    final membersNum = sectionNums[6];
+    final membersOffset = sectionOffsets[6];
+    final codesNum = sectionNums[7];
+    final codesOffset = sectionOffsets[7];
+    final sourcePositionsNum = sectionNums[8];
+    final sourcePositionsOffset = sectionOffsets[8];
+    final sourceFilesNum = sectionNums[9];
+    final sourceFilesOffset = sectionOffsets[9];
+    final lineStartsNum = sectionNums[10];
+    final lineStartsOffset = sectionOffsets[10];
+    final localVariablesNum = sectionNums[11];
+    final localVariablesOffset = sectionOffsets[11];
+    final recordedCoverageNum = sectionNums[12];
+    final recordedCoverageOffset = sectionOffsets[12];
+    final annotationsNum = sectionNums[13];
+    final annotationsOffset = sectionOffsets[13];
 
     reader.offset = start + stringTableOffset;
     stringTable = new StringTable.read(reader);
     reader.stringReader = stringTable;
+    checkSectionEnd(0);
 
     reader.offset = start + objectTableOffset;
     objectTable = new ObjectTable.read(reader);
     reader.objectReader = objectTable;
+    checkSectionEnd(1);
 
     // Read sections in the reverse order as section may reference
     // successor sections by offsets.
@@ -1679,6 +1734,7 @@ class Component {
       reader.linkReader.setOffset(annot, offset);
       annotations.add(annot);
     }
+    checkSectionEnd(13);
 
     final recordedCoverageStart = start + recordedCoverageOffset;
     reader.offset = recordedCoverageStart;
@@ -1688,6 +1744,7 @@ class Component {
       reader.linkReader.setOffset(rc, offset);
       recordedCoverage.add(rc);
     }
+    checkSectionEnd(12);
 
     final localVariablesStart = start + localVariablesOffset;
     reader.offset = localVariablesStart;
@@ -1697,6 +1754,7 @@ class Component {
       reader.linkReader.setOffset(lv, offset);
       localVariables.add(lv);
     }
+    checkSectionEnd(11);
 
     final lineStartsStart = start + lineStartsOffset;
     reader.offset = lineStartsStart;
@@ -1706,6 +1764,7 @@ class Component {
       reader.linkReader.setOffset(ls, offset);
       lineStarts.add(ls);
     }
+    checkSectionEnd(10);
 
     final sourceFilesStart = start + sourceFilesOffset;
     reader.offset = sourceFilesStart;
@@ -1715,6 +1774,7 @@ class Component {
       reader.linkReader.setOffset(sf, offset);
       sourceFiles.add(sf);
     }
+    checkSectionEnd(9);
 
     final sourcePositionsStart = start + sourcePositionsOffset;
     reader.offset = sourcePositionsStart;
@@ -1724,6 +1784,7 @@ class Component {
       reader.linkReader.setOffset(sp, offset);
       sourcePositions.add(sp);
     }
+    checkSectionEnd(8);
 
     final codesStart = start + codesOffset;
     reader.offset = codesStart;
@@ -1733,6 +1794,7 @@ class Component {
       reader.linkReader.setOffset(code, offset);
       codes.add(code);
     }
+    checkSectionEnd(7);
 
     final membersStart = start + membersOffset;
     reader.offset = membersStart;
@@ -1742,6 +1804,7 @@ class Component {
       reader.linkReader.setOffset(m, offset);
       members.add(m);
     }
+    checkSectionEnd(6);
 
     final classesStart = start + classesOffset;
     reader.offset = classesStart;
@@ -1751,6 +1814,7 @@ class Component {
       reader.linkReader.setOffset(cls, offset);
       classes.add(cls);
     }
+    checkSectionEnd(5);
 
     final librariesStart = start + librariesOffset;
     reader.offset = librariesStart;
@@ -1760,6 +1824,7 @@ class Component {
       reader.linkReader.setOffset(library, offset);
       libraries.add(library);
     }
+    checkSectionEnd(4);
 
     final libraryIndexStart = start + libraryIndexOffset;
     reader.offset = libraryIndexStart;
@@ -1768,10 +1833,12 @@ class Component {
       final library = reader.readLinkOffset<LibraryDeclaration>();
       library.importUri = importUri;
     }
+    checkSectionEnd(3);
 
     if (mainOffset != 0) {
       reader.offset = start + mainOffset;
       dynModuleEntryPoint = reader.readPackedObject();
+      checkSectionEnd(2);
     }
   }
 

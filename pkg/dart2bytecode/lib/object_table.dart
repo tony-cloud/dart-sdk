@@ -114,7 +114,11 @@ abstract class ObjectHandle extends BytecodeObject {
 
   static ObjectKind _getKindFromHeader(int header) {
     assert((header & referenceBit) == 0);
-    return ObjectKind.values[(header >> kindShift) & kindMask];
+    final index = (header >> kindShift) & kindMask;
+    if (index < 0 || index >= ObjectKind.values.length) {
+      throw FormatException('Invalid bytecode object kind $index.');
+    }
+    return ObjectKind.values[index];
   }
 
   static int _getFlagsFromHeader(int header) {
@@ -171,7 +175,11 @@ abstract class ObjectHandle extends BytecodeObject {
             ((flags & _TypeHandle.flagIsNullable) != 0)
             ? Nullability.nullable
             : Nullability.nonNullable;
-        switch (TypeTag.values[(flags & _TypeHandle.tagMask) ~/ flagBit0]) {
+        final tagIndex = (flags & _TypeHandle.tagMask) ~/ flagBit0;
+        if (tagIndex < 0 || tagIndex >= TypeTag.values.length) {
+          throw FormatException('Unexpected type tag $flags.');
+        }
+        switch (TypeTag.values[tagIndex]) {
           case TypeTag.kInvalid:
             break;
           case TypeTag.kDynamic:
@@ -193,7 +201,7 @@ abstract class ObjectHandle extends BytecodeObject {
           case TypeTag.kRecordType:
             return new _RecordTypeHandle._empty(nullability);
         }
-        throw 'Unexpected type tag $flags';
+        throw FormatException('Unexpected type tag $flags.');
     }
   }
 
@@ -2170,7 +2178,12 @@ class ObjectTable implements ObjectWriter, ObjectReader {
         .._reference = ObjectHandle.inlineObject;
     } else {
       final int index = ObjectHandle._getIndexFromReference(header);
-      return (index == 0) ? null : _indexTable![index];
+      if (index == 0) return null;
+      final indexTable = _indexTable;
+      if (indexTable == null || index < 0 || index >= indexTable.length) {
+        throw FormatException('Invalid object table reference $index.');
+      }
+      return indexTable[index];
     }
   }
 
@@ -2222,16 +2235,27 @@ class ObjectTable implements ObjectWriter, ObjectReader {
     reader.objectReader = this;
 
     final int numEntries = reader.readPackedUInt30();
-    reader.readPackedUInt30(); // Contents length
+    final int contentsLength = reader.readPackedUInt30();
+    if (contentsLength > reader.remaining ||
+        numEntries > reader.remaining - contentsLength) {
+      throw const FormatException('Invalid object table size.');
+    }
 
+    final int contentsStart = reader.offset;
     final indexTable = _indexTable = List<ObjectHandle>.filled(
       numEntries,
       _InvalidHandle(),
     );
     for (int i = 0; i < numEntries; ++i) {
       final int header = reader.readPackedUInt30();
+      if ((header & ObjectHandle.referenceBit) != 0) {
+        throw const FormatException('Invalid object table entry header.');
+      }
       indexTable[i] = new ObjectHandle._read(reader, header)
         .._reference = ObjectHandle._makeReference(i);
+    }
+    if (reader.offset - contentsStart != contentsLength) {
+      throw const FormatException('Object table contents length mismatch.');
     }
     // Skip index table.
     for (int i = 0; i < numEntries; ++i) {

@@ -312,24 +312,41 @@ class BufferedReader {
     assert((0 <= _pos) && (_pos <= bytes.length));
   }
 
+  int get length => bytes.length - baseOffset;
+
+  int get remaining => bytes.length - _pos;
+
   int get offset => _pos - baseOffset;
 
   set offset(int offs) {
+    if (offs < 0 || offs > bytes.length - baseOffset) {
+      throw FormatException('Bytecode offset $offs is out of bounds.');
+    }
     _pos = baseOffset + offs;
-    assert((0 <= _pos) && (_pos <= bytes.length));
   }
 
-  int readByte() => bytes[_pos++];
+  int readByte() {
+    if (_pos >= bytes.length) {
+      throw const FormatException('Unexpected end of bytecode.');
+    }
+    return bytes[_pos++];
+  }
 
   int readUInt32() {
-    return readByte() |
-        (readByte() << 8) |
-        (readByte() << 16) |
-        (readByte() << 24);
+    if (bytes.length - _pos < 4) {
+      throw const FormatException('Unexpected end of bytecode.');
+    }
+    final value =
+        bytes[_pos] |
+        (bytes[_pos + 1] << 8) |
+        (bytes[_pos + 2] << 16) |
+        (bytes[_pos + 3] << 24);
+    _pos += 4;
+    return value;
   }
 
   int readPackedUInt30() {
-    var byte = readByte();
+    final byte = readByte();
     if (byte & 0x80 == 0) {
       // 0xxxxxxx
       return byte;
@@ -338,10 +355,16 @@ class BufferedReader {
       return ((byte & 0x3F) << 8) | readByte();
     } else {
       // 11xxxxxx
-      return ((byte & 0x3F) << 24) |
-          (readByte() << 16) |
-          (readByte() << 8) |
-          readByte();
+      if (bytes.length - _pos < 3) {
+        throw const FormatException('Unexpected end of bytecode.');
+      }
+      final value =
+          ((byte & 0x3F) << 24) |
+          (bytes[_pos] << 16) |
+          (bytes[_pos + 1] << 8) |
+          bytes[_pos + 2];
+      _pos += 3;
+      return value;
     }
   }
 
@@ -349,7 +372,11 @@ class BufferedReader {
     int value = 0;
     int shift = 0;
     int part = 0;
+    int count = 0;
     do {
+      if (++count > 10) {
+        throw const FormatException('Overlong SLEB128 integer in bytecode.');
+      }
       part = readByte();
       value |= (part & 0x7f) << shift;
       shift += 7;
@@ -371,10 +398,16 @@ class BufferedReader {
 
   List<T> readPackedList<T extends BytecodeObject?>() {
     final int len = readPackedUInt30();
+    if (len > remaining) {
+      throw const FormatException('Truncated bytecode list.');
+    }
     return List<T>.generate(len, (_) => readPackedObject() as T);
   }
 
   Uint8List readBytesAsUint8List(int count) {
+    if (count < 0 || count > remaining) {
+      throw const FormatException('Truncated bytecode buffer.');
+    }
     final Uint8List result = new Uint8List(count);
     result.setRange(0, result.length, bytes, _pos);
     _pos += count;
@@ -382,6 +415,9 @@ class BufferedReader {
   }
 
   Uint16List readBytesAsUint16List(int count) {
+    if (count < 0 || count > (remaining >> 1)) {
+      throw const FormatException('Truncated bytecode buffer.');
+    }
     final Uint16List result = new Uint16List(count);
     int pos = _pos;
     for (int i = 0; i < count; ++i) {
@@ -441,10 +477,17 @@ class StringTable implements StringWriter, StringReader {
 
   @override
   String get(int ref) {
+    final index = ref >> 1;
     if ((ref & flagTwoByteString) == 0) {
-      return _oneByteStrings[ref >> 1];
+      if (index < 0 || index >= _oneByteStrings.length) {
+        throw FormatException('Invalid one-byte string reference $ref.');
+      }
+      return _oneByteStrings[index];
     } else {
-      return _twoByteStrings[ref >> 1];
+      if (index < 0 || index >= _twoByteStrings.length) {
+        throw FormatException('Invalid two-byte string reference $ref.');
+      }
+      return _twoByteStrings[index];
     }
   }
 
@@ -490,6 +533,11 @@ class StringTable implements StringWriter, StringReader {
   StringTable.read(BufferedReader reader) {
     final int numOneByteStrings = reader.readUInt32();
     final int numTwoByteStrings = reader.readUInt32();
+    final int maxEntries = reader.remaining >> 2;
+    if (numOneByteStrings > maxEntries ||
+        numTwoByteStrings > maxEntries - numOneByteStrings) {
+      throw const FormatException('Invalid string table size.');
+    }
     final List<int> oneByteEndOffsets = List<int>.generate(
       numOneByteStrings,
       (_) => reader.readUInt32(),
@@ -500,7 +548,19 @@ class StringTable implements StringWriter, StringReader {
     );
     int start = 0;
     if (numOneByteStrings > 0) {
-      final charCodes = reader.readBytesAsUint8List(oneByteEndOffsets.last);
+      final int oneByteTotal = oneByteEndOffsets.last;
+      if (oneByteTotal > reader.remaining) {
+        throw const FormatException('String table one-byte data out of bounds.');
+      }
+      for (int i = 0; i < numOneByteStrings; ++i) {
+        final end = oneByteEndOffsets[i];
+        if (end < start || end > oneByteTotal) {
+          throw const FormatException('Non-monotonic one-byte string offsets.');
+        }
+        start = end;
+      }
+      start = 0;
+      final charCodes = reader.readBytesAsUint8List(oneByteTotal);
       _oneByteStrings = List<String>.generate(numOneByteStrings, (int i) {
         final end = oneByteEndOffsets[i];
         final str = new String.fromCharCodes(charCodes, start, end);
@@ -511,10 +571,24 @@ class StringTable implements StringWriter, StringReader {
     }
     final int twoByteBaseOffset = start;
     if (numTwoByteStrings > 0) {
+      final int twoByteTotalBytes = twoByteEndOffsets.last - twoByteBaseOffset;
+      if (twoByteTotalBytes < 0 ||
+          (twoByteTotalBytes & 1) != 0 ||
+          twoByteTotalBytes > reader.remaining) {
+        throw const FormatException('String table two-byte data out of bounds.');
+      }
+      int prev = twoByteBaseOffset;
+      for (int i = 0; i < numTwoByteStrings; ++i) {
+        final end = twoByteEndOffsets[i];
+        if (end < prev ||
+            end > twoByteEndOffsets.last ||
+            ((end - twoByteBaseOffset) & 1) != 0) {
+          throw const FormatException('Invalid two-byte string offsets.');
+        }
+        prev = end;
+      }
       int start = 0;
-      final charCodes = reader.readBytesAsUint16List(
-        (twoByteEndOffsets.last - twoByteBaseOffset) >> 1,
-      );
+      final charCodes = reader.readBytesAsUint16List(twoByteTotalBytes >> 1);
       _twoByteStrings = List<String>.generate(numTwoByteStrings, (int i) {
         final end = (twoByteEndOffsets[i] - twoByteBaseOffset) >> 1;
         final str = new String.fromCharCodes(charCodes, start, end);
@@ -624,7 +698,12 @@ class LinkReader {
   }
 
   T get<T extends BytecodeDeclaration>(int offset) {
-    return (_map[T]![offset] ?? (throw 'No object at offset $T/$offset')) as T;
+    final offsetToObject = _map[T];
+    final target = offsetToObject?[offset];
+    if (target == null) {
+      throw FormatException('No object at offset $T/$offset.');
+    }
+    return target as T;
   }
 }
 

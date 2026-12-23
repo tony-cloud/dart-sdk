@@ -1145,27 +1145,36 @@ BytecodePtr BytecodeReaderHelper::ReadBytecode(const ObjectPool& pool) {
 
   CheckBytecodeRange(offset, size, reader_.typed_data()->LengthInBytes());
   const uint8_t* data = reader_.BufferAt(offset);
-  if (thread_->bytecode_loader()->is_full_replacement()) {
+  const bool is_full_replacement =
+      thread_->bytecode_loader()->is_full_replacement();
+  if (thread_->bytecode_loader()->is_loading_patch() || is_full_replacement) {
+    const char* reject_msg =
+        is_full_replacement ? "Unsupported or truncated replacement opcode."
+                            : "Unsupported or truncated patch opcode.";
     for (intptr_t pc = 0; pc < size;) {
       // Range-check the wire byte, then apply every rule to the semantic
       // opcode, so the forbidden categories hold for any profile.
       if (data[pc] >= KernelBytecode::kNumOpcodes) {
-        RejectBytecodePatch("Unsupported or truncated replacement opcode.");
+        RejectBytecodePatch(reject_msg);
       }
       const uint8_t op = KernelBytecode::DecodeWire(data[pc]);
       if (op >= KernelBytecode::kNumOpcodes ||
-          op == KernelBytecode::kExternalCall ||
-          op == KernelBytecode::kExternalCall_Wide ||
           op >= KernelBytecode::kVMInternal_ImplicitConstructorClosure ||
           KernelBytecode::kInstructionSize[op] <= 0 ||
           KernelBytecode::kInstructionSize[op] > size - pc) {
-        RejectBytecodePatch("Unsupported or truncated replacement opcode.");
+        RejectBytecodePatch(reject_msg);
       }
-      if (op == KernelBytecode::kFfiCall ||
-          op == KernelBytecode::kFfiCall_Wide ||
-          op == KernelBytecode::kResolveNativeFunction ||
-          op == KernelBytecode::kResolveNativeFunction_Wide) {
-        RequireFullReplacementFfi();
+      if (is_full_replacement) {
+        if (op == KernelBytecode::kExternalCall ||
+            op == KernelBytecode::kExternalCall_Wide) {
+          RejectBytecodePatch("Unsupported or truncated replacement opcode.");
+        }
+        if (op == KernelBytecode::kFfiCall ||
+            op == KernelBytecode::kFfiCall_Wide ||
+            op == KernelBytecode::kResolveNativeFunction ||
+            op == KernelBytecode::kResolveNativeFunction_Wide) {
+          RequireFullReplacementFfi();
+        }
       }
       pc += KernelBytecode::kInstructionSize[op];
     }
@@ -1344,14 +1353,35 @@ ArrayPtr BytecodeReaderHelper::ReadBytecodeComponent() {
 #endif  // defined(DART_BYTECODE_PROFILE)
 
   // Every declared item consumes at least one byte, including annotations
-  // which PRODUCT does not otherwise decode. Validate all section extents
-  // before allocating caches or accepting an unused truncated tail.
+  // which PRODUCT does not otherwise decode. Validate all section extents,
+  // header-end lower bound, and monotonic non-overlapping offsets before
+  // allocating caches or accepting an unused truncated tail.
   {
+    const intptr_t sections_table_size = 14 * 8;
+    CheckBytecodeRange(reader_.offset(), sections_table_size, reader_.size());
+    const intptr_t header_end = reader_.offset() + sections_table_size;
+    intptr_t prev_offset = header_end;
     AlternativeReadingScope sections(&reader_, reader_.offset());
     for (intptr_t i = 0; i < 14; ++i) {
-      const intptr_t count = reader_.ReadUInt32();
-      const intptr_t offset = start_offset + reader_.ReadUInt32();
+      const uint32_t raw_count = reader_.ReadUInt32();
+      const uint32_t raw_offset = reader_.ReadUInt32();
+      if (i == 2 && raw_offset == 0) {
+        if (raw_count != 0) {
+          CheckBytecodeRange(-1, 0, reader_.size());
+        }
+        continue;
+      }
+      if (raw_count > static_cast<uint32_t>(reader_.size()) ||
+          raw_offset > static_cast<uint32_t>(reader_.size())) {
+        CheckBytecodeRange(-1, 0, reader_.size());
+      }
+      const intptr_t count = static_cast<intptr_t>(raw_count);
+      const intptr_t offset = start_offset + static_cast<intptr_t>(raw_offset);
+      if (offset < prev_offset) {
+        CheckBytecodeRange(-1, 0, reader_.size());
+      }
       CheckBytecodeRange(offset, count, reader_.size());
+      prev_offset = offset;
     }
   }
 
@@ -1399,12 +1429,14 @@ ArrayPtr BytecodeReaderHelper::ReadBytecodeComponent() {
 
   // Read header of string table.
   reader_.set_offset(string_table_offset);
-  const intptr_t num_one_byte_strings = reader_.ReadUInt32();
-  const intptr_t num_two_byte_strings = reader_.ReadUInt32();
-  if (num_one_byte_strings > reader_.size() / 4 ||
-      num_two_byte_strings > reader_.size() / 4 - num_one_byte_strings) {
+  const uint32_t raw_one_byte = reader_.ReadUInt32();
+  const uint32_t raw_two_byte = reader_.ReadUInt32();
+  const uint32_t max_strings = static_cast<uint32_t>(reader_.size() / 4);
+  if (raw_one_byte > max_strings || raw_two_byte > max_strings - raw_one_byte) {
     CheckBytecodeRange(-1, 0, reader_.size());
   }
+  const intptr_t num_one_byte_strings = static_cast<intptr_t>(raw_one_byte);
+  const intptr_t num_two_byte_strings = static_cast<intptr_t>(raw_two_byte);
   const intptr_t string_offsets_size =
       (num_one_byte_strings + num_two_byte_strings) * 4;
   CheckBytecodeRange(reader_.offset(), string_offsets_size, reader_.size());
@@ -1418,11 +1450,11 @@ ArrayPtr BytecodeReaderHelper::ReadBytecodeComponent() {
 
   // Skip over contents of objects.
   const intptr_t objects_contents_offset = reader_.offset();
+  CheckBytecodeRange(objects_contents_offset, objects_size, reader_.size());
   const intptr_t object_offsets_offset = objects_contents_offset + objects_size;
   // Each packed object offset occupies at least one byte. Bound the cache
   // allocation before decoding a checksum-consistent malformed component.
   CheckBytecodeRange(object_offsets_offset, num_objects, reader_.size());
-  CheckBytecodeRange(objects_contents_offset, objects_size, reader_.size());
   reader_.set_offset(object_offsets_offset);
 
   auto& bytecode_component_array = Array::Handle(

@@ -262,6 +262,162 @@ void main() {
         throwsA(isA<BytecodeProfileException>()),
       );
     });
+
+    test('strict profile JSON parser rejects duplicates, floats, non-ASCII, '
+        'control chars, fixed-point boundary, and >8192 bytes', () {
+      final wires = deriveWireOpcodes(
+        developmentSeed,
+        BytecodeProfile.opcodeCount,
+      );
+      final validJson = jsonEncode(profileDocument(wires));
+
+      void refuseBytes(List<int> bytes, String reason) => expect(
+        () => BytecodeProfile.parse(bytes),
+        throwsA(isA<BytecodeProfileException>()),
+        reason: reason,
+      );
+
+      // Duplicate keys on an otherwise 100% valid profile (raw and \uXXXX escaped).
+      refuseBytes(
+        utf8.encode(
+          validJson.replaceFirst(
+            '"schema":"open-shorebird.diversification-profile",',
+            '"schema":"open-shorebird.diversification-profile",'
+                '"schema":"open-shorebird.diversification-profile",',
+          ),
+        ),
+        'duplicate root key',
+      );
+      refuseBytes(
+        utf8.encode(
+          validJson.replaceFirst(
+            '"schema":"open-shorebird.diversification-profile",',
+            r'"\u0073chema":"open-shorebird.diversification-profile",'
+                '"schema":"open-shorebird.diversification-profile",',
+          ),
+        ),
+        'escaped duplicate root key',
+      );
+      refuseBytes(
+        utf8.encode(
+          validJson.replaceFirst(
+            '"scheme":"opcode-permutation-v1",',
+            '"scheme":"opcode-permutation-v1","scheme":"opcode-permutation-v1",',
+          ),
+        ),
+        'duplicate nested bytecode key',
+      );
+      refuseBytes(
+        utf8.encode(
+          validJson.replaceFirst(
+            '"wire_opcodes":[',
+            r'"\u0077ire_opcodes":' + jsonEncode(wires) + ',"wire_opcodes":[',
+          ),
+        ),
+        'escaped duplicate wire_opcodes key',
+      );
+
+      // Float-for-integer confusion (in Dart 3 == 3.0).
+      refuseBytes(
+        utf8.encode(
+          validJson.replaceFirst('"contract_version":3', '"contract_version":3.0'),
+        ),
+        'float contract_version',
+      );
+      refuseBytes(
+        utf8.encode(
+          validJson.replaceFirst('"format_version":3', '"format_version":3.0'),
+        ),
+        'float format_version',
+      );
+      refuseBytes(
+        utf8.encode(
+          validJson.replaceFirst('"format_version":3', '"format_version":3e0'),
+        ),
+        'exponent format_version',
+      );
+
+      // Non-ASCII bytes (BOM, UTF-8) and control characters (raw & escaped).
+      refuseBytes([0xEF, 0xBB, 0xBF, ...utf8.encode(validJson)], 'UTF-8 BOM');
+      refuseBytes([...utf8.encode(validJson), 0x00], 'trailing NUL byte');
+      refuseBytes([...utf8.encode(validJson), 0x7F], 'trailing DEL byte');
+      refuseBytes([...utf8.encode(validJson), 0x80], 'non-ASCII byte');
+      refuseBytes(
+        utf8.encode(
+          validJson.replaceFirst(
+            '"open-shorebird.diversification-profile"',
+            r'"open-shorebird.diversification-profile\u0000"',
+          ),
+        ),
+        'escaped NUL',
+      );
+      refuseBytes(
+        utf8.encode(
+          validJson.replaceFirst(
+            '"open-shorebird.diversification-profile"',
+            r'"open-shorebird.diversification-profile\n"',
+          ),
+        ),
+        'escaped newline',
+      );
+      refuseBytes(
+        utf8.encode(
+          validJson.replaceFirst(
+            '"open-shorebird.diversification-profile"',
+            r'"open-shorebird.diversification-profile\u00e9"',
+          ),
+        ),
+        'escaped non-ASCII',
+      );
+
+      // Oversized profile (> 8192 bytes) via parse() and load().
+      final padNeeded = BytecodeProfile.maxProfileBytes - validJson.length;
+      expect(padNeeded, greaterThan(0));
+      final exactLimit = utf8.encode('$validJson${' ' * padNeeded}');
+      expect(exactLimit.length, BytecodeProfile.maxProfileBytes);
+      expect(BytecodeProfile.parse(exactLimit).id, developmentProfileId);
+
+      final oversized = utf8.encode('$validJson${' ' * (padNeeded + 1)}');
+      expect(oversized.length, BytecodeProfile.maxProfileBytes + 1);
+      refuseBytes(oversized, 'oversized > 8192 bytes');
+
+      final tempDir = Directory.systemTemp.createTempSync('profile-size-test-');
+      try {
+        final oversizedFile = File('${tempDir.path}/oversized.json')
+          ..writeAsBytesSync(oversized);
+        expect(
+          () => BytecodeProfile.load(oversizedFile.path),
+          throwsA(isA<BytecodeProfileException>()),
+        );
+      } finally {
+        tempDir.deleteSync(recursive: true);
+      }
+
+      // Fixed-point boundary: 15 fixed points allowed, 16 refused.
+      List<int> withExactFixedPoints(int fixedPoints) {
+        final n = BytecodeProfile.opcodeCount;
+        final map = List<int>.generate(n, (i) => i);
+        // Keep indices 1..fixedPoints fixed, cyclic-shift the rest (none fixed).
+        final start = fixedPoints + 1;
+        final first = map[start];
+        for (var i = start; i < n - 1; i++) {
+          map[i] = map[i + 1];
+        }
+        map[n - 1] = first;
+        return map;
+      }
+
+      expect(
+        BytecodeProfile.parse(
+          encodeDocument(profileDocument(withExactFixedPoints(15))),
+        ).id,
+        startsWith('sha256:'),
+      );
+      refuseBytes(
+        encodeDocument(profileDocument(withExactFixedPoints(16))),
+        '16 fixed points must be rejected',
+      );
+    });
   });
 
   group('instruction transcoding', () {
@@ -308,6 +464,9 @@ void main() {
         () => profile.decodeInstructions([profile.encode(Opcode.kUnused04)]),
         throwsFormatException,
       );
+      // Out-of-byte-range ints must not wrap modulo 256 into kTrap (0).
+      expect(() => profile.decodeInstructions([256]), throwsFormatException);
+      expect(() => profile.decodeInstructions([-1]), throwsFormatException);
     });
   });
 
@@ -522,54 +681,441 @@ void main() {
         final profile = profileForSeed(developmentSeed);
         final profiled = await compile(program, profile);
         final rng = Random(0x5b07e001);
+        final headerEnd = dbc.Component.headerSizeFor(profile);
 
-        // Every truncation of the 40-byte DBP3 header must fail closed.
-        for (var len = 0; len < 40; len++) {
+        // Every truncation of the entire DBP3 header (40-byte prefix + 112-byte
+        // section table = 152 bytes) must fail closed with FormatException.
+        for (var len = 0; len < headerEnd; len++) {
           expect(
             () => read(profiled.sublist(0, len), profile),
-            throwsA(
-              anyOf(
-                isA<FormatException>(),
-                isA<RangeError>(),
-                isA<StateError>(),
-                isA<AssertionError>(),
-              ),
-            ),
+            throwsFormatException,
             reason: 'truncated length $len',
           );
         }
 
         // Flipping any single bit across the 40-byte DBP3 header (magic, version,
-        // or 32-byte profile digest) must be rejected by the reader.
+        // or 32-byte profile digest) must be rejected with FormatException.
         for (var byteIndex = 0; byteIndex < 40; byteIndex++) {
           final mutated = Uint8List.fromList(profiled);
           mutated[byteIndex] ^= 1 << (byteIndex % 8);
           expect(
             () => read(mutated, profile),
-            throwsA(
-              anyOf(
-                isA<FormatException>(),
-                isA<RangeError>(),
-                isA<StateError>(),
-                isA<String>(),
-              ),
-            ),
+            throwsFormatException,
             reason: 'mutated header byte $byteIndex',
           );
         }
 
         // 64 randomized structural corruptions of section table bytes after
-        // the 40-byte DBP3 magic/version/digest prefix must terminate cleanly
+        // the 40-byte DBP3 magic/version/digest prefix must fail closed cleanly
         // without hanging or crashing the VM.
-        final headerEnd = dbc.Component.headerSizeFor(profile);
         for (var i = 0; i < 64; i++) {
           final mutated = Uint8List.fromList(profiled);
           final pos = 40 + rng.nextInt(headerEnd - 40);
           mutated[pos] ^= 1 + rng.nextInt(255);
-          try {
-            read(mutated, profile);
-          } catch (error) {
-            expect(error, isNotNull);
+          expect(
+            () => read(mutated, profile),
+            throwsA(anyOf(isA<FormatException>(), isA<RangeError>())),
+            reason: 'corrupted section table iter $i at byte $pos',
+          );
+        }
+      },
+    );
+
+    test(
+      'DBP3 section-table bounds, integer overflow, overlap, version, and trailing garbage',
+      () async {
+        final profile = profileForSeed(developmentSeed);
+        final profiled = await compile(program, profile);
+        const sectionTableStart = 8 + BytecodeProfile.digestLength;
+
+        Uint8List withU32(int offset, int value) {
+          final copy = Uint8List.fromList(profiled);
+          ByteData.sublistView(copy).setUint32(offset, value, Endian.little);
+          return copy;
+        }
+
+        int sectionNumOffset(int section) => sectionTableStart + section * 8;
+        int sectionOffOffset(int section) =>
+            sectionTableStart + section * 8 + 4;
+
+        // Wrong format versions.
+        for (final badVersion in [0, 2, 4, 0xFFFFFFFF]) {
+          expect(
+            () => read(withU32(4, badVersion), profile),
+            throwsFormatException,
+            reason: 'wrong format version $badVersion',
+          );
+        }
+
+        // Trailing garbage (1 byte and 64 bytes).
+        expect(
+          () => read(Uint8List.fromList([...profiled, 0x00]), profile),
+          throwsFormatException,
+          reason: '1 byte trailing garbage',
+        );
+        expect(
+          () => read(
+            Uint8List.fromList([...profiled, ...List<int>.filled(64, 0xAA)]),
+            profile,
+          ),
+          throwsFormatException,
+          reason: '64 bytes trailing garbage',
+        );
+
+        // Zero and inside-header section offsets.
+        expect(
+          () => read(withU32(sectionOffOffset(0), 0), profile),
+          throwsFormatException,
+          reason: 'zero stringTable offset',
+        );
+        expect(
+          () => read(withU32(sectionOffOffset(0), 40), profile),
+          throwsFormatException,
+          reason: 'stringTable offset inside header',
+        );
+        expect(
+          () => read(withU32(sectionOffOffset(7), 0), profile),
+          throwsFormatException,
+          reason: 'zero codes offset',
+        );
+        expect(
+          () => read(withU32(sectionOffOffset(13), 0), profile),
+          throwsFormatException,
+          reason: 'zero annotations offset',
+        );
+
+        // Huge / out-of-bounds offsets and 32-bit overflow pairs (including on
+        // an empty annotations section where numItems == 0).
+        for (final badOff in [0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, profiled.length + 1]) {
+          expect(
+            () => read(withU32(sectionOffOffset(13), badOff), profile),
+            throwsFormatException,
+            reason: 'out-of-bounds annotations offset $badOff',
+          );
+        }
+        {
+          // 32-bit integer wrap: offset = 0xFFFFFFF0, count = 0x20.
+          final copy = Uint8List.fromList(profiled);
+          final data = ByteData.sublistView(copy);
+          data.setUint32(sectionNumOffset(13), 0x20, Endian.little);
+          data.setUint32(sectionOffOffset(13), 0xFFFFFFF0, Endian.little);
+          expect(
+            () => read(copy, profile),
+            throwsFormatException,
+            reason: '32-bit wraparound offset + count',
+          );
+        }
+        {
+          // Huge item count (0xFFFFFFFF) must reject without OOM.
+          expect(
+            () => read(withU32(sectionNumOffset(7), 0xFFFFFFFF), profile),
+            throwsFormatException,
+            reason: 'huge codes item count',
+          );
+          expect(
+            () => read(withU32(sectionNumOffset(13), 0x7FFFFFFF), profile),
+            throwsFormatException,
+            reason: 'huge annotations item count',
+          );
+        }
+
+        // Overlapping / backward section offsets.
+        final data = ByteData.sublistView(profiled);
+        final stringTableOff = data.getUint32(sectionOffOffset(0), Endian.little);
+        final membersOff = data.getUint32(sectionOffOffset(6), Endian.little);
+        final codesOff = data.getUint32(sectionOffOffset(7), Endian.little);
+        expect(
+          () => read(withU32(sectionOffOffset(1), stringTableOff), profile),
+          throwsFormatException,
+          reason: 'objectTable overlaps stringTable',
+        );
+        expect(
+          () => read(withU32(sectionOffOffset(7), membersOff - 1), profile),
+          throwsFormatException,
+          reason: 'codes offset precedes members offset',
+        );
+        expect(
+          () => read(withU32(sectionOffOffset(13), codesOff), profile),
+          throwsFormatException,
+          reason: 'annotations overlaps codes',
+        );
+
+        // Non-zero numItems in fixed sections or mismatched library counts.
+        expect(
+          () => read(withU32(sectionNumOffset(0), 1), profile),
+          throwsFormatException,
+          reason: 'non-zero stringTable numItems',
+        );
+        expect(
+          () => read(withU32(sectionNumOffset(1), 1), profile),
+          throwsFormatException,
+          reason: 'non-zero objectTable numItems',
+        );
+        expect(
+          () => read(withU32(sectionNumOffset(2), 1), profile),
+          throwsFormatException,
+          reason: 'non-zero main numItems',
+        );
+        expect(
+          () => read(withU32(sectionNumOffset(4), 99), profile),
+          throwsFormatException,
+          reason: 'mismatched libraryIndex vs libraries counts',
+        );
+      },
+    );
+
+    test(
+      'DBP3 instruction streams reject VM-internal opcodes (>= opcodeCount), '
+      'reserved opcodes, and truncated instructions end-to-end',
+      () async {
+        final profile = profileForSeed(developmentSeed);
+        final profiled = await compile(program, profile);
+        final baseComponent = read(profiled, profile);
+        final targetCode = baseComponent.codes.firstWhere(
+          (code) => code.bytecodes.isNotEmpty,
+        );
+        final targetClosureCode = baseComponent.codes
+            .expand((code) => code.closures)
+            .first
+            .code!;
+
+        // Build a valid DBP3 component with a known kTrap placeholder in the
+        // target Code or ClosureCode, then patch raw wire bytes in place.
+        Uint8List patchCodeWireBytes({
+          required bool inClosure,
+          required List<int> rawWireBytes,
+        }) {
+          final component = read(profiled, profile);
+          final codeIndex = baseComponent.codes.indexOf(targetCode);
+          final placeholder = Uint8List.fromList(
+            List<int>.filled(rawWireBytes.length, Opcode.kTrap.index),
+          );
+          if (!inClosure) {
+            final c = component.codes[codeIndex];
+            final updated = dbc.Code(
+              c.constantPool,
+              placeholder,
+              c.exceptionsTable,
+              c.sourcePositions,
+              c.localVariables,
+              c.recordedCoverage,
+              c.nullableFields,
+              c.closures,
+              c.parameterFlags,
+              c.forwardingStubTargetCpIndex,
+              c.defaultFunctionTypeArgsCpIndex,
+            );
+            component.codes[codeIndex] = updated;
+            for (final lib in component.libraries) {
+              for (final cls in lib.classes) {
+                for (var i = 0; i < cls.members.functions.length; i++) {
+                  final f = cls.members.functions[i];
+                  if (identical(f.code, c)) {
+                    cls.members.functions[i] = dbc.FunctionDeclaration(
+                      f.flags,
+                      f.name,
+                      f.script,
+                      f.position,
+                      f.endPosition,
+                      f.typeParameters,
+                      f.numRequiredParameters,
+                      f.parameters,
+                      f.parameterFlags,
+                      f.returnType,
+                      f.nativeName,
+                      updated,
+                      f.annotations,
+                    );
+                  }
+                }
+              }
+            }
+          } else {
+            final owner = component.codes.firstWhere(
+              (c) => c.closures.isNotEmpty,
+            );
+            final oldClosure = owner.closures.first.code!;
+            owner.closures.first.code = dbc.ClosureCode(
+              placeholder,
+              oldClosure.exceptionsTable,
+              oldClosure.sourcePositions,
+              oldClosure.localVariables,
+              oldClosure.recordedCoverage,
+              oldClosure.capturesOnlyFinalNotLateVars,
+              oldClosure.localFunctionId,
+            );
+          }
+
+          final linkWriter = LinkWriter();
+          final writer = BufferedWriter(
+            component.stringTable,
+            component.objectTable,
+            linkWriter,
+            profile: profile,
+          );
+          component.write(writer);
+          final bytes = Uint8List.fromList(writer.getContents());
+
+          // Locate the exact placeholder slice inside the serialized codes section.
+          final codesOffset = ByteData.sublistView(
+            bytes,
+          ).getUint32(8 + BytecodeProfile.digestLength + 7 * 8 + 4, Endian.little);
+          final ownerCode = !inClosure
+              ? component.codes[codeIndex]
+              : component.codes.firstWhere((c) => c.closures.isNotEmpty);
+          final prefix = BufferedWriter(
+            component.stringTable,
+            component.objectTable,
+            linkWriter,
+            profile: profile,
+          );
+          prefix.writePackedUInt30(ownerCode.flags);
+          if (ownerCode.parameterFlags != null) {
+            prefix.writePackedUInt30(ownerCode.parameterFlags!.length);
+            for (final flag in ownerCode.parameterFlags!) {
+              prefix.writePackedUInt30(flag);
+            }
+          }
+          if (ownerCode.forwardingStubTargetCpIndex != null) {
+            prefix.writePackedUInt30(ownerCode.forwardingStubTargetCpIndex!);
+          }
+          if (ownerCode.defaultFunctionTypeArgsCpIndex != null) {
+            prefix.writePackedUInt30(ownerCode.defaultFunctionTypeArgsCpIndex!);
+          }
+          if (ownerCode.hasClosures) {
+            prefix.writePackedUInt30(ownerCode.closures.length);
+            for (final closure in ownerCode.closures) {
+              closure.write(prefix);
+            }
+          }
+          ownerCode.constantPool.write(prefix);
+          if (!inClosure) {
+            prefix.writePackedUInt30(placeholder.length);
+          } else {
+            // Advance past ownerCode instructions, exceptions, links, nullableFields.
+            prefix.writePackedUInt30(ownerCode.bytecodes.length);
+            prefix.appendUint8List(
+              profile.encodeInstructions(ownerCode.bytecodes),
+            );
+            if (ownerCode.hasExceptionsTable) {
+              ownerCode.exceptionsTable.write(prefix);
+            }
+            if (ownerCode.hasSourcePositions) {
+              prefix.writeLinkOffset(ownerCode.sourcePositions!);
+            }
+            if (ownerCode.hasLocalVariables) {
+              prefix.writeLinkOffset(ownerCode.localVariables!);
+            }
+            if (ownerCode.hasRecordedCoverage) {
+              prefix.writeLinkOffset(ownerCode.recordedCoverage!);
+            }
+            if (ownerCode.hasNullableFields) {
+              prefix.writePackedList(ownerCode.nullableFields);
+            }
+            final closureCode = ownerCode.closures.first.code!;
+            prefix.writePackedUInt30(closureCode.flags);
+            if (closureCode.hasLocalFunctionId) {
+              prefix.writePackedUInt30(closureCode.localFunctionId);
+            }
+            prefix.writePackedUInt30(placeholder.length);
+          }
+          final pos = codesOffset + linkWriter.getOffset(ownerCode) + prefix.offset;
+          expect(
+            bytes.sublist(pos, pos + placeholder.length),
+            placeholder,
+            reason: 'Trap keeps wire byte 0 so placeholder matches verbatim',
+          );
+          bytes.setRange(pos, pos + rawWireBytes.length, rawWireBytes);
+          return bytes;
+        }
+
+        // Verify baseline placeholder component reads cleanly.
+        expect(targetClosureCode.bytecodes, isNotEmpty);
+        expect(
+          read(patchCodeWireBytes(inClosure: false, rawWireBytes: [0, 0]), profile)
+              .codes,
+          isNotEmpty,
+        );
+        expect(
+          read(patchCodeWireBytes(inClosure: true, rawWireBytes: [0, 0]), profile)
+              .codes,
+          isNotEmpty,
+        );
+
+        // Inject EVERY VM-internal / invalid wire byte (opcodeCount..255) into
+        // a compiled DBP3 Code stream (and representative bytes into ClosureCode).
+        for (var badOp = BytecodeProfile.opcodeCount; badOp < 256; badOp++) {
+          final mutated = patchCodeWireBytes(
+            inClosure: false,
+            rawWireBytes: [0, badOp, 0, 0, 0, 0],
+          );
+          expect(
+            () => read(mutated, profile),
+            throwsFormatException,
+            reason: 'VM-internal/invalid wire byte $badOp in Code',
+          );
+        }
+        for (final badOp in [
+          BytecodeProfile.opcodeCount,
+          BytecodeProfile.opcodeCount + 1,
+          255,
+          profile.encode(Opcode.kUnused04),
+        ]) {
+          final mutated = patchCodeWireBytes(
+            inClosure: true,
+            rawWireBytes: [0, badOp, 0, 0, 0, 0],
+          );
+          expect(
+            () => read(mutated, profile),
+            throwsFormatException,
+            reason: 'VM-internal/reserved wire byte $badOp in ClosureCode',
+          );
+        }
+
+        // Truncated wide instruction inside a DBP3 Code stream.
+        final truncatedWide = patchCodeWireBytes(
+          inClosure: false,
+          rawWireBytes: [profile.encode(Opcode.kEntry_Wide), 1, 2],
+        );
+        expect(
+          () => read(truncatedWide, profile),
+          throwsFormatException,
+          reason: 'truncated wide instruction in DBP3 Code',
+        );
+      },
+    );
+
+    test(
+      'multi-seed profile cross-rejection across 8 distinct seeds and canonical DBC3',
+      () async {
+        const seedCount = 8;
+        final profiles = [
+          for (var n = 0; n < seedCount; n++) profileForSeed(seedNumber(n + 100)),
+        ];
+        expect(profiles.map((p) => p.id).toSet().length, seedCount);
+
+        final canonical = await compile(program, null);
+        final canonicalText = read(canonical).toString();
+        final components = [
+          for (final profile in profiles) await compile(program, profile),
+        ];
+
+        // Every component has unique bytes and decodes identically under its own profile.
+        for (var i = 0; i < seedCount; i++) {
+          expect(read(components[i], profiles[i]).toString(), canonicalText);
+          // Canonical DBC3 rejected under every profile.
+          expect(() => read(canonical, profiles[i]), throwsFormatException);
+          // Every DBP3 component rejected without a profile.
+          expect(() => read(components[i]), throwsFormatException);
+          // Every cross-profile read rejected (all 8 * 7 = 56 pairs).
+          for (var j = 0; j < seedCount; j++) {
+            if (i == j) continue;
+            expect(components[i], isNot(components[j]));
+            expect(
+              () => read(components[i], profiles[j]),
+              throwsFormatException,
+              reason: 'seed $i component must be rejected by seed $j profile',
+            );
           }
         }
       },
