@@ -515,5 +515,154 @@ void main() {
         expect(File(refused).existsSync(), isFalse);
       },
     );
+
+    test(
+      'boundary fuzzing: DBP3 header, digest, and truncation mutations fail closed',
+      () async {
+        final profile = profileForSeed(developmentSeed);
+        final profiled = await compile(program, profile);
+        final rng = Random(0x5b07e001);
+
+        // Every truncation of the 40-byte DBP3 header must fail closed.
+        for (var len = 0; len < 40; len++) {
+          expect(
+            () => read(profiled.sublist(0, len), profile),
+            throwsA(
+              anyOf(
+                isA<FormatException>(),
+                isA<RangeError>(),
+                isA<StateError>(),
+                isA<AssertionError>(),
+              ),
+            ),
+            reason: 'truncated length $len',
+          );
+        }
+
+        // Flipping any single bit across the 40-byte DBP3 header (magic, version,
+        // or 32-byte profile digest) must be rejected by the reader.
+        for (var byteIndex = 0; byteIndex < 40; byteIndex++) {
+          final mutated = Uint8List.fromList(profiled);
+          mutated[byteIndex] ^= 1 << (byteIndex % 8);
+          expect(
+            () => read(mutated, profile),
+            throwsA(
+              anyOf(
+                isA<FormatException>(),
+                isA<RangeError>(),
+                isA<StateError>(),
+                isA<String>(),
+              ),
+            ),
+            reason: 'mutated header byte $byteIndex',
+          );
+        }
+
+        // 64 randomized structural corruptions of section table bytes after
+        // the 40-byte DBP3 magic/version/digest prefix must terminate cleanly
+        // without hanging or crashing the VM.
+        final headerEnd = dbc.Component.headerSizeFor(profile);
+        for (var i = 0; i < 64; i++) {
+          final mutated = Uint8List.fromList(profiled);
+          final pos = 40 + rng.nextInt(headerEnd - 40);
+          mutated[pos] ^= 1 + rng.nextInt(255);
+          try {
+            read(mutated, profile);
+          } catch (error) {
+            expect(error, isNotNull);
+          }
+        }
+      },
+    );
+  });
+
+  group('boundary fuzzing', () {
+    test('256 adversarial BytecodeProfile.parse inputs never crash or accept', () {
+      final rng = Random(0x5b07e002);
+      final validBytes = encodeDocument(
+        profileDocument(
+          deriveWireOpcodes(developmentSeed, BytecodeProfile.opcodeCount),
+        ),
+      );
+      for (var i = 0; i < 256; i++) {
+        late List<int> mutated;
+        switch (i % 5) {
+          case 0:
+            // Random truncation.
+            mutated = validBytes.sublist(0, rng.nextInt(validBytes.length));
+          case 1:
+            // Random multi-byte corruption (including invalid UTF-8).
+            mutated = List<int>.from(validBytes);
+            final flips = 1 + rng.nextInt(4);
+            for (var f = 0; f < flips; f++) {
+              mutated[rng.nextInt(mutated.length)] ^= 1 + rng.nextInt(255);
+            }
+          case 2:
+            // Duplicate JSON key injection.
+            mutated = utf8.encode(
+              '{"schema":"open-shorebird.diversification-profile",'
+              '"schema":"open-shorebird.diversification-profile",'
+              '"contract_version":3,"native_layout":null,"bytecode":{}}',
+            );
+          case 3:
+            // Corrupted wire_opcodes permutation (duplicate or out-of-range).
+            final wires = deriveWireOpcodes(
+              seedNumber(i),
+              BytecodeProfile.opcodeCount,
+            );
+            final idx = 1 + rng.nextInt(wires.length - 1);
+            wires[idx] = rng.nextBool() ? wires[(idx + 1) % wires.length] : 256 + rng.nextInt(100);
+            mutated = encodeDocument(profileDocument(wires));
+          default:
+            // Pure random bytes.
+            mutated = List<int>.generate(1 + rng.nextInt(128), (_) => rng.nextInt(256));
+        }
+        expect(
+          () => BytecodeProfile.parse(mutated),
+          throwsA(isA<BytecodeProfileException>()),
+          reason: 'fuzz case $i',
+        );
+      }
+    });
+
+    test('256 adversarial wire instruction streams fail cleanly with FormatException', () {
+      final rng = Random(0x5b07e003);
+      final profile = profileForSeed(developmentSeed);
+      final validWire = profile.encodeInstructions(everyInstruction(Random(7)));
+      final reservedWire = profile.encode(Opcode.kUnused04);
+
+      for (var i = 0; i < 256; i++) {
+        late List<int> stream;
+        switch (i % 4) {
+          case 0:
+            // Out-of-range VM-internal opcode byte (>= opcodeCount).
+            stream = [BytecodeProfile.opcodeCount + rng.nextInt(256 - BytecodeProfile.opcodeCount)];
+          case 1:
+            // Reserved opcode byte embedded after a valid Trap prefix.
+            stream = [0, 0, reservedWire, rng.nextInt(256)];
+          case 2:
+            // Multi-byte wide instruction truncated mid-operand.
+            final wide = profile.encode(Opcode.kEntry_Wide);
+            stream = [wide, for (var b = 0; b < rng.nextInt(4); b++) rng.nextInt(256)];
+          default:
+            // Random prefix of validWire followed by enough out-of-range bytes
+            // (max instruction size is 10 bytes) that at least one lands on an
+            // opcode position or truncates an instruction.
+            final cut = rng.nextInt(validWire.length);
+            final invalidOp =
+                BytecodeProfile.opcodeCount +
+                (i % (256 - BytecodeProfile.opcodeCount));
+            stream = [
+              ...validWire.sublist(0, cut),
+              for (var k = 0; k < 12; k++) invalidOp,
+            ];
+        }
+        expect(
+          () => profile.decodeInstructions(stream),
+          throwsFormatException,
+          reason: 'wire fuzz case $i',
+        );
+      }
+    });
   });
 }
