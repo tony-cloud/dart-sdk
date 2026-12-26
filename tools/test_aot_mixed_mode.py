@@ -589,6 +589,43 @@ def fixture_cases(fanout):
 STRIP = ['--strip']
 
 
+def check_crlf_sidecars(tc, dill, app_link, out):
+    def direct_targets(lines):
+        for line in lines:
+            fields = line.split(b'\t')
+            if (len(fields) == 6 and fields[0] == b'call' and
+                    fields[3] == b'1' and  # kPcRelativeCall
+                    fields[5].startswith(b'fn:')):
+                yield fields[5][len(b'fn:'):]
+
+    with open(app_link, 'rb') as f:
+        lines = f.read().splitlines()
+    # Pick a direct call from the release so a missed DD lookup is observable.
+    target = next((key for key in direct_targets(lines)
+                   if key.rpartition(b'::')[2].startswith(b'sharedLeaf#')), None)
+    if target is None:
+        record('crlf_sidecars', False, ': no direct call to sharedLeaf in release')
+        return
+    base = os.path.join(out, 'crlf-base.link')
+    with open(base, 'wb') as f:
+        f.write(b'\r\n'.join(lines))
+    dd = os.path.join(out, 'crlf.dd')
+    with open(dd, 'wb') as f:
+        f.write(b'# Targets\r\n\r\n' + target + b'\r\n')
+    result = os.path.join(out, 'crlf.link')
+    tc.elf(dill, os.path.join(out, 'crlf.aot'), STRIP + [
+        '--link_base=' + base, '--link_dd_targets=' + dd,
+        '--print_link_info_to=' + result
+    ])
+    with open(result, 'rb') as f:
+        patched = f.read().splitlines()
+    direct = target in direct_targets(patched)
+    pooled = any(line.startswith(b'pool\t') and
+                 line.endswith(b'\tfunction:' + target) for line in patched)
+    record('crlf_sidecars', pooled and not direct,
+           ': sharedLeaf in pool=%s, direct call=%s' % (pooled, direct))
+
+
 def part_b(tc, mixed, out, linker, dart):
     log('== Part B: patch linker (%s)' % out)
     template = open(TEMPLATE).read()
@@ -610,6 +647,8 @@ def part_b(tc, mixed, out, linker, dart):
         app_link = os.path.join(d, 'App.link')
         tc.elf(rel_dill, os.path.join(d, 'App.aot'),
                STRIP + ['--print_link_info_to=' + app_link])
+        if pair_name == 'fixture80':
+            check_crlf_sidecars(tc, rel_dill, app_link, d)
         release = os.path.join(d, 'App.dylib')
         tc.dylib(rel_dill, release, STRIP)
         release_text = macho_text(release, text_image(os.path.join(d,

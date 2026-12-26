@@ -111,6 +111,17 @@ void InsertKey(CStringIntMap* map, const char* key, intptr_t value) {
   map->Insert({Utils::StrDup(key), value});
 }
 
+// Terminate this line at LF or CRLF and return the start of the next line.
+char* SplitLine(char* line) {
+  char* newline = strchr(line, '\n');
+  if (newline == nullptr) return nullptr;
+  if (newline != line && newline[-1] == '\r') {
+    newline[-1] = '\0';
+  }
+  *newline = '\0';
+  return newline + 1;
+}
+
 // Splits a mutable line into tab separated columns.
 intptr_t SplitColumns(char* line, char** columns, intptr_t max_columns) {
   intptr_t count = 0;
@@ -162,11 +173,7 @@ void LoadBase() {
   char* line = text;
   bool saw_header = false;
   while (line != nullptr && *line != '\0') {
-    char* next = strchr(line, '\n');
-    if (next != nullptr) {
-      *next = '\0';
-      next++;
-    }
+    char* next = SplitLine(line);
     if (!saw_header) {
       if (strncmp(line, "#osb-link-info ", 15) != 0) {
         FATAL("--link_base: %s is not a link info file", FLAG_link_base);
@@ -348,8 +355,7 @@ void LoadDDTargets() {
   dd_targets = new CStringIntMap();
   char* line = text;
   while (line != nullptr && *line != '\0') {
-    char* next = strchr(line, '\n');
-    if (next != nullptr) *next++ = '\0';
+    char* next = SplitLine(line);
     if (*line != '\0' && *line != '#') InsertKey(dd_targets, line, 1);
     line = next;
   }
