@@ -605,9 +605,16 @@ int main(int argc, char** argv) {
     RejectEnvelope(envelopes + "/tampered.json", options, "AES-GCM decryption failed");
     RejectEnvelope(envelopes + "/expired.json", options, "offline license has expired");
     RejectBeforeKey(envelopes + "/profile-mismatch.json", options);
-    Expect(resolver_calls == 0 && asset_opens == 0 && missing_calls == 0 &&
-               reinterpret_cast<int64_t (*)()>(Required("FullCalls"))() == 0,
-           "envelope validation executed native application code");
+    ExpectNoNativeExecution();
+    auto wrong_arch = options;
+    wrong_arch.target_arch =
+        std::strcmp(options.target_arch, "x64") == 0 ? "arm64" : "x64";
+    const auto previous_requests = key_requests;
+    RejectEnvelope(envelopes + "/valid.json", wrong_arch,
+                   "AOT patch artifact field \"target_arch\" does not match.");
+    Expect(key_requests == previous_requests,
+           "architecture mismatch requested a patch key");
+    ExpectNoNativeExecution();
     const auto envelope = Read(envelopes + "/valid.json");
     {
       Payload payload;
