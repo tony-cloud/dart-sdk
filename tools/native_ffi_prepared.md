@@ -51,10 +51,19 @@ A successful preparation writes `prepared-manifest.json`. Its structural schema
 is [native_ffi_prepared_manifest.schema.json](native_ffi_prepared_manifest.schema.json).
 The trusted consumer additionally requires exact source revisions, role bindings,
 complete inventories and all suite-specific commands/oracles reconstructed from
-[native_ffi_prepared_cases.py](native_ffi_prepared_cases.py). The current counts
-are 8 callout cases, 19 callback cases (including all 8 isolated transitions), and
-66 full cases (30 admission rejects plus 3 encrypted positives, each through
-source and from-dill snapshots). Missing Handle scope requires both nonzero
+[native_ffi_prepared_cases.py](native_ffi_prepared_cases.py). Stable runs cover
+8 callout cases, 8 callback cases and 66 full cases (30 admission rejects plus
+3 encrypted positives, each through source and from-dill snapshots). The
+callback suite includes interpreted and compiled listener delivery. Stable
+excludes group-bound callbacks and shared-data transitions.
+
+On Dart dev or main, pass `--experimental-group-callbacks` to both
+`--prepare-only` and `--run-prepared` for the callback and full suites to
+include group-bound coverage. This raises the callback count to 20, including
+8 isolated transitions. The full suite still runs 66 cases. Stable and beta
+reject the option before preparation or execution.
+
+Missing Handle scope requires both nonzero
 termination and its specific fatal diagnostic. Generic process failure cannot pass.
 
 Transfer the complete suite directories unchanged. The transport/extraction

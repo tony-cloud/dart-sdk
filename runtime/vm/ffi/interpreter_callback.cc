@@ -45,7 +45,7 @@ static_assert(offsetof(InterpreterFfiCallbackFallback, indirect_result_size) ==
 static_assert(offsetof(InterpreterFfiCallbackFallback, flags) == 56);
 #if defined(HOST_ARCH_ARM64) && defined(TARGET_ARCH_ARM64)
 // Keep in sync with the release-linked assembly, including the caller's
-// six-word trampoline frame between our entry SP and the native arguments.
+// eight-word trampoline frame between our entry SP and the native arguments.
 static_assert(offsetof(InterpreterFfiCallbackFrame, cpu) == 0);
 static_assert(offsetof(InterpreterFfiCallbackFrame, fpu) == 72);
 static_assert(offsetof(InterpreterFfiCallbackFrame, stack_args) == 136);
@@ -55,7 +55,7 @@ static_assert(offsetof(InterpreterFfiCallbackFrame, result) +
               160);
 static_assert(sizeof(InterpreterFfiCallbackFrame) == 192);
 static_assert(alignof(InterpreterFfiCallbackFrame) == 16);
-static_assert(FfiCallbackMetadata::kNativeCallbackTrampolineStackDelta == 6);
+static_assert(FfiCallbackMetadata::kNativeCallbackTrampolineStackDelta == 8);
 #elif defined(HOST_ARCH_X64) && defined(TARGET_ARCH_X64)
 // Coupled to ffi_trampolines_x64.S and the shared callback stub: six words,
 // two epilogue cookies and the CALL return PC precede native stack arguments.

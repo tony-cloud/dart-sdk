@@ -344,7 +344,8 @@ void StubCodeCompiler::GenerateFfiCallbackTrampolineStub() {
   // We exit the safepoint inside DLRT_GetFfiCallbackMetadata in order to save
   // code size on this shared stub.
   {
-    __ PushRegistersAligned(argument_registers, 5 * target::kWordSize);
+    __ PushRegistersAligned(argument_registers,
+                            target::CallbackMetadata::InstanceSize());
     __ mov(R0, Operand(TMP));
     __ mov(R1, Operand(SP));
 
@@ -360,12 +361,13 @@ void StubCodeCompiler::GenerateFfiCallbackTrampolineStub() {
     __ ldr(R8, Address(SP, 3 * target::kWordSize));  // caller_thread
     __ ldr(R9, Address(SP, 4 * target::kWordSize));  // caller_vm_tag
 
-    __ PopRegistersAligned(argument_registers, 5 * target::kWordSize);
+    __ PopRegistersAligned(argument_registers,
+                           target::CallbackMetadata::InstanceSize());
   }
 
   Label tail;
-  CLOBBERS_LR(__ cmp(LR, Operand(0)));
-  __ b(&tail, NOT_ZERO);
+  CLOBBERS_LR(__ cmp(LR, Operand(target::CallbackMetadata::kCall)));
+  __ b(&tail, NOT_EQUAL);
 
   const RegisterSet return_registers(
       (1 << CallingConventions::kReturnReg) |
@@ -422,6 +424,10 @@ void StubCodeCompiler::GenerateFfiCallbackTrampolineStub() {
   }
 #endif
 #endif
+}
+
+void StubCodeCompiler::GenerateInterpretedFfiCallbackTrampolineStub() {
+  __ Breakpoint();  // currently only used in ARM64 runtimes.
 }
 
 void StubCodeCompiler::GenerateDispatchTableNullErrorStub() {

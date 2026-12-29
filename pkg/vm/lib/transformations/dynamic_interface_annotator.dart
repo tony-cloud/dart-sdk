@@ -423,6 +423,7 @@ const Map<String, Set<String>> _bytecodeSdkDependencies = {
     '_FfiInlineArray.variableLength',
     '_FfiStructLayout',
     '_FfiStructLayout.fieldTypes',
+    '_FfiStructLayout.fieldNames',
     '_FfiStructLayout.packing',
     '_NativeCallableBase._pointer',
     '_NativeCallableIsolateGroupBound',
@@ -631,7 +632,7 @@ void annotateComponent(
 }
 
 InstanceConstant pragmaConstant(CoreTypes coreTypes, String pragmaName) {
-  return InstanceConstant(coreTypes.pragmaClass.reference, [], {
+  return InstanceConstant(coreTypes.pragmaClass.reference, DartTypeList.empty, {
     coreTypes.pragmaName.fieldReference: StringConstant(pragmaName),
     coreTypes.pragmaOptions.fieldReference: NullConstant(),
   });

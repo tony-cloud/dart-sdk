@@ -20,6 +20,7 @@ import sys
 import tempfile
 from native_ffi_test_support import (
     add_prepared_options, handle_prepared_options, prepared_compile_flags,
+    add_group_callback_options, group_callbacks_enabled,
     preparation_host, capture_original_inputs, defer_product, write_prepared_manifest,
     StrictMacosSigning, is_macos_x64, require_native_macos_x64)
 
@@ -53,7 +54,9 @@ def main():
     parser.add_argument('--transitions-only', action='store_true', help='Generate fixtures and run all eight mandatory isolated compiled/interpreted transition children')
     parser.add_argument('--macos-signing-identity', help='Developer ID Application identity for private hardened, empty-entitlement test images; required on x64')
     add_prepared_options(parser)
+    add_group_callback_options(parser)
     args = parser.parse_args()
+    groups = group_callbacks_enabled(args, parser)
     if handle_prepared_options(args, parser, 'callbacks'):
         return
     if not args.prepare_only:
@@ -174,90 +177,94 @@ def main():
         baseline = work / 'baseline.snapshot'
         kernel(work / 'baseline.dart', work / 'baseline.dill', structural=True)
         snapshot(work / 'baseline.dill', baseline, structural=True)
-        for source in ('callbacks', 'kill', 'aggregates', 'handle_unwind', 'async_group'):
+        for source in ('callbacks', 'kill', 'aggregates', 'handle_unwind', 'listener'):
             run(dart, root / 'pkg/dart2bytecode/bin/dart2bytecode.dart',
                 '-Ddart.vm.product=true', f'--platform={platform_file}',
                 '-o', work / f'{source}.bytecode', work / f'{source}.dart')
         # Compiled controls deliberately use another snapshot, so the positive
         # raw-library baseline stays free of application callback signatures.
-        kernel(work / 'compiled_controls.dart', work / 'compiled_controls.dill')
+        kernel(work / 'compiled_controls.dart', work / 'compiled_controls.dill', shared=groups)
         compiled = work / 'compiled_controls.snapshot'
-        snapshot(work / 'compiled_controls.dill', compiled)
-        # The missing-ABI signature is deliberately a runtime preparation
-        # rejection. AOT compilation rejects it before a runnable snapshot can
-        # exist, so it is excluded from the otherwise identical compiled control.
-        async_source = (work / 'async_group.dart').read_text()
-        negative_start = async_source.index('@AbiSpecificIntegerMapping')
-        negative_end = async_source.index(
-            "@pragma('vm:entry-point')\nvoid closePoolGroups()", negative_start)
-        control_source = async_source[:negative_start] + async_source[negative_end:]
-        for entrypoint in ('prepare', 'createRoute', 'createPool',
-                           'closePoolGroups', 'closeListeners', 'createSelfClose',
-                           'exportGroups', 'closeExported'):
-            if f'{entrypoint}(' not in control_source:
-                raise AssertionError(f'Compiled control lost positive entrypoint: {entrypoint}')
-        (work / 'async_group_control.dart').write_text(control_source)
-        kernel(work / 'async_group_control.dart', work / 'async_group.dill')
-        async_compiled = work / 'async_group.snapshot'
-        snapshot(work / 'async_group.dill', async_compiled)
-        # Shared access is exercised only under the existing experimental flag,
-        # in independent runtime/compiled processes and matching snapshots.
-        kernel(work / 'baseline.dart', work / 'shared-baseline.dill', structural=True, shared=True)
-        shared_baseline = work / 'shared-baseline.snapshot'
-        snapshot(work / 'shared-baseline.dill', shared_baseline, structural=True, shared=True)
-        kernel(work / 'async_shared.dart', work / 'async_shared.dill', shared=True)
-        shared_compiled = work / 'async_shared.snapshot'
-        snapshot(work / 'async_shared.dill', shared_compiled, shared=True)
-        run(dart, '--experimental-shared-data', root / 'pkg/dart2bytecode/bin/dart2bytecode.dart',
-            '-Ddart.vm.product=true', f'--platform={platform_file}',
-            '-o', work / 'async_shared.bytecode', work / 'async_shared.dart')
+        snapshot(work / 'compiled_controls.dill', compiled, shared=groups)
         start, end, image_base = common_entry_range(harness)
         proof = (start, end, image_base)
-        # Collect ALL isolated route failures before failing preflight. A crash
-        # in one inherited transition cannot suppress the independent controls.
-        failures = []
-        for interpreted in (False, True):
-            label = 'runtime' if interpreted else 'control'
-            for route in range(4):
-                mode = f'async-{label}-{route}'
-                try:
-                    run(harness, baseline if interpreted else async_compiled,
-                        work / 'async_group.bytecode' if interpreted else '-', library,
-                        (work / 'async_group.dart').as_uri(), *proof, mode,
-                        log=work / f'{mode}.log', required=(f'NESTED_ROUTE_PASS:{route}', f'EMPTY_SOURCE_PASS:{route}'))
-                except (subprocess.SubprocessError, AssertionError) as error:
-                    failures.append(f'{mode}: {error}')
-        if failures:
-            raise AssertionError('Mandatory callback transition preflight failed:\n' + '\n'.join(failures))
-        if not args.prepare_only:
-            print('All eight isolated compiled/interpreted callback transition children passed')
-        if args.transitions_only:
-            guards.close()
-            return
-        for interpreted in (False, True):
-            label = 'runtime' if interpreted else 'control'
-            run(harness, baseline if interpreted else async_compiled,
-                work / 'async_group.bytecode' if interpreted else '-', library,
-                (work / 'async_group.dart').as_uri(), *proof, f'async-{label}',
-                log=work / f'async-{label}.log', required=(
-                    'PRODUCT listener/group deferred/Zone/VarArgs/pthread/copy/GC/transitions/lifecycle checks passed',
-                    'Callback source/alias byte identity and RX/RW checkpoints passed',
-                    'STATIC_FRAME_FALLBACK:0:-1911',
-                    'STATIC_FRAME_FALLBACK:1:-1912',
-                    'STATIC_FRAME_FALLBACK:2:-1913',
-                    'STATIC_ACCESS_OWNER_AND_INITIALIZER_PASS',
-                    *(('STATIC_FRAME_BYTECODE:ordinaryTarget',
-                       'STATIC_FRAME_BYTECODE:ordinaryStoreTarget',
-                       'STATIC_FRAME_BYTECODE:get:ordinaryGetter',
-                       'STATIC_FRAME_BYTECODE:set:ordinarySetter') if interpreted else ()),
-                ))
-            run(harness, shared_baseline if interpreted else shared_compiled,
-                work / 'async_shared.bytecode' if interpreted else '-', library,
-                (work / 'async_shared.dart').as_uri(), *proof, f'async-shared-{label}',
-                log=work / f'async-shared-{label}.log', required=(
-                    'PRODUCT group callback flagged shared-field access passed',
-                    'Callback source/alias byte identity and RX/RW checkpoints passed',
-                ))
+        if groups:
+            run(dart, '--experimental-shared-data', root / 'pkg/dart2bytecode/bin/dart2bytecode.dart',
+                '-Ddart.vm.product=true', f'--platform={platform_file}',
+                '-o', work / 'async_group.bytecode', work / 'async_group.dart')
+            # The missing-ABI signature is deliberately a runtime preparation
+            # rejection. AOT compilation rejects it before a runnable snapshot can
+            # exist, so it is excluded from the otherwise identical compiled control.
+            async_source = (work / 'async_group.dart').read_text()
+            negative_start = async_source.index('@AbiSpecificIntegerMapping')
+            negative_end = async_source.index(
+                "@pragma('vm:entry-point')\nvoid closePoolGroups()", negative_start)
+            control_source = async_source[:negative_start] + async_source[negative_end:]
+            for entrypoint in ('prepare', 'createRoute', 'createPool',
+                               'closePoolGroups', 'closeListeners', 'createSelfClose',
+                               'exportGroups', 'closeExported'):
+                if f'{entrypoint}(' not in control_source:
+                    raise AssertionError(f'Compiled control lost positive entrypoint: {entrypoint}')
+            (work / 'async_group_control.dart').write_text(control_source)
+            kernel(work / 'async_group_control.dart', work / 'async_group.dill', shared=True)
+            async_compiled = work / 'async_group.snapshot'
+            snapshot(work / 'async_group.dill', async_compiled, shared=True)
+            # Shared access is exercised only under the existing experimental flag,
+            # in independent runtime/compiled processes and matching snapshots.
+            kernel(work / 'baseline.dart', work / 'shared-baseline.dill', structural=True, shared=True)
+            shared_baseline = work / 'shared-baseline.snapshot'
+            snapshot(work / 'shared-baseline.dill', shared_baseline, structural=True, shared=True)
+            kernel(work / 'async_shared.dart', work / 'async_shared.dill', shared=True)
+            shared_compiled = work / 'async_shared.snapshot'
+            snapshot(work / 'async_shared.dill', shared_compiled, shared=True)
+            run(dart, '--experimental-shared-data', root / 'pkg/dart2bytecode/bin/dart2bytecode.dart',
+                '-Ddart.vm.product=true', f'--platform={platform_file}',
+                '-o', work / 'async_shared.bytecode', work / 'async_shared.dart')
+            # Collect ALL isolated route failures before failing preflight. A crash
+            # in one inherited transition cannot suppress the independent controls.
+            failures = []
+            for interpreted in (False, True):
+                label = 'runtime' if interpreted else 'control'
+                for route in range(4):
+                    mode = f'async-{label}-{route}'
+                    try:
+                        run(harness, shared_baseline if interpreted else async_compiled,
+                            work / 'async_group.bytecode' if interpreted else '-', library,
+                            (work / 'async_group.dart').as_uri(), *proof, mode,
+                            log=work / f'{mode}.log', required=(f'NESTED_ROUTE_PASS:{route}', f'EMPTY_SOURCE_PASS:{route}'))
+                    except (subprocess.SubprocessError, AssertionError) as error:
+                        failures.append(f'{mode}: {error}')
+            if failures:
+                raise AssertionError('Mandatory callback transition preflight failed:\n' + '\n'.join(failures))
+            if not args.prepare_only:
+                print('All eight isolated compiled/interpreted callback transition children passed')
+            if args.transitions_only:
+                guards.close()
+                return
+            for interpreted in (False, True):
+                label = 'runtime' if interpreted else 'control'
+                run(harness, shared_baseline if interpreted else async_compiled,
+                    work / 'async_group.bytecode' if interpreted else '-', library,
+                    (work / 'async_group.dart').as_uri(), *proof, f'async-{label}',
+                    log=work / f'async-{label}.log', required=(
+                        'PRODUCT listener/group deferred/Zone/VarArgs/pthread/copy/GC/transitions/lifecycle checks passed',
+                        'Callback source/alias byte identity and RX/RW checkpoints passed',
+                        'STATIC_FRAME_FALLBACK:0:-1911',
+                        'STATIC_FRAME_FALLBACK:1:-1912',
+                        'STATIC_FRAME_FALLBACK:2:-1913',
+                        'STATIC_ACCESS_OWNER_AND_INITIALIZER_PASS',
+                        *(('STATIC_FRAME_BYTECODE:ordinaryTarget',
+                           'STATIC_FRAME_BYTECODE:ordinaryStoreTarget',
+                           'STATIC_FRAME_BYTECODE:get:ordinaryGetter',
+                           'STATIC_FRAME_BYTECODE:set:ordinarySetter') if interpreted else ()),
+                    ))
+                run(harness, shared_baseline if interpreted else shared_compiled,
+                    work / 'async_shared.bytecode' if interpreted else '-', library,
+                    (work / 'async_shared.dart').as_uri(), *proof, f'async-shared-{label}',
+                    log=work / f'async-shared-{label}.log', required=(
+                        'PRODUCT group callback flagged shared-field access passed',
+                        'Callback source/alias byte identity and RX/RW checkpoints passed',
+                    ))
         run(harness, baseline, work / 'callbacks.bytecode', library,
             (work / 'callbacks.dart').as_uri(), *proof, 'runtime',
             log=work / 'runtime.log', required=(
@@ -285,9 +292,16 @@ def main():
                             required=('NATIVE_HANDLE_RESULT_UNWIND_EPILOGUE', 'API_UNWIND_OBSERVED'))
         if 'FORBIDDEN_OUTER_DART_AFTER_KILL' in handle_unwind:
             raise AssertionError('Handle-result callback resumed killed outer Dart continuation')
-        run(harness, compiled, '-', library, '-', *proof, 'control',
+        run(harness, baseline, work / 'listener.bytecode', library,
+            (work / 'listener.dart').as_uri(), *proof, 'listener',
+            log=work / 'listener.log', required=(
+                'PRODUCT interpreted listener delivery and close passed',
+                'Callback source/alias byte identity and RX/RW checkpoints passed',
+            ))
+        run(harness, compiled, '-', library, '-', *proof, 'control-group' if groups else 'control',
             log=work / 'compiled-controls.log', required=(
-                'Compiled static/capture/Handle/aggregate/listener/group-bound callback controls passed',
+                'Compiled static/capture/Handle/aggregate/listener' +
+                ('/group-bound' if groups else '') + ' callback controls passed',
                 'Callback source/alias byte identity and RX/RW checkpoints passed',
             ))
         for mode, marker in [('kill', 'NATIVE_CALLBACK_EPILOGUE:-19001'),
@@ -301,11 +315,11 @@ def main():
         guards.close()
         if args.prepare_only:
             write_prepared_manifest('callbacks', work, prepared_originals, prepared_host,
-                                    deferred, args.macos_deployment_target)
+                                    deferred, args.macos_deployment_target, groups)
             return
-        print('PRODUCT runtime-created callback listener/group and local Handle/aggregate acceptance passed; '
-              'full admission, deterministic allocation/OOM injection, '
-              'transient instruction/permission audit and devices remain outside this proof')
+        print('PRODUCT listener and local Handle/aggregate callback checks passed.')
+        if groups:
+            print('Group-bound callback and shared-data checks passed.')
 
 
 

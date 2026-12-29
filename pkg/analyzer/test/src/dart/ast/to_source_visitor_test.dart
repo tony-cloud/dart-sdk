@@ -10,11 +10,222 @@ import 'package:test_reflective_loader/test_reflective_loader.dart';
 
 import '../../../util/feature_sets.dart';
 import '../../diagnostics/parser_diagnostics.dart';
+import '../resolution/context_collection_resolution.dart';
 
 main() {
   defineReflectiveSuite(() {
     defineReflectiveTests(ToSourceVisitorTest);
+    defineReflectiveTests(ToSourceVisitorResolutionTest);
   });
+}
+
+@reflectiveTest
+class ToSourceVisitorResolutionTest extends PubPackageResolutionTest {
+  test_dotShorthandMethodInvocation() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+class A {
+  static A foo<T>(int a, int b) => A();
+}
+A x = .foo<int>(0, 1);
+''');
+    _assertSource(
+      '.foo<int>(0, 1)',
+      result.findNode.singleDotShorthandMethodInvocation,
+    );
+  }
+
+  test_dotShorthandMethodInvocation_withSelector() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+class A {
+  static A foo<T>(int a, int b) => A();
+  A get bar => this;
+}
+A x = .foo<int>(0, 1).bar;
+''');
+    _assertSource(
+      '.foo<int>(0, 1)',
+      result.findNode.singleDotShorthandMethodInvocation,
+    );
+  }
+
+  test_dotShorthandNameExpression() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+class A {
+  static A foo = A();
+}
+A x = .foo;
+''');
+    _assertSource('.foo', result.findNode.singleDotShorthandNameExpression);
+  }
+
+  test_dotShorthandNameExpression_withSelector() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+class A {
+  static A foo = A();
+  A get bar => this;
+}
+A x = .foo.bar;
+''');
+    _assertSource('.foo', result.findNode.singleDotShorthandNameExpression);
+  }
+
+  test_functionInstantiation() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+T f<T>(T value) => value;
+const g = f<int>;
+''');
+    _assertSource('f<int>', result.findNode.singleFunctionInstantiation);
+  }
+
+  test_functionInstantiation_implicitCallTearOff() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+class C {
+  T call<T>(T value) => value;
+}
+int Function(int) f(C c) => c<int>;
+''');
+    _assertSource('c<int>', result.findNode.singleFunctionInstantiation);
+    _assertSource('c', result.findNode.singleImplicitCallTearOff);
+  }
+
+  @ToBeDeprecated('Tests the V1 projection.')
+  test_functionReference_explicitTypeArguments() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+T f<T>(T value) => value;
+const g = f<int>;
+''');
+    _assertSource('f<int>', result.findNodeV1.singleFunctionReference);
+  }
+
+  @ToBeDeprecated('Tests the V1 projection.')
+  test_functionReference_implicitTypeArguments() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+T f<T>(T value) => value;
+const int Function(int) g = f;
+''');
+    _assertSource('f', result.findNodeV1.singleFunctionReference);
+  }
+
+  @ToBeDeprecated('Tests the V1 projection.')
+  test_implicitCallReference_explicitTypeArguments() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+class C {
+  T call<T>(T value) => value;
+}
+int Function(int) f(C c) => c<int>;
+''');
+    _assertSource('c<int>', result.findNodeV1.singleImplicitCallReference);
+  }
+
+  @ToBeDeprecated('Tests the V1 projection.')
+  test_implicitCallReference_implicitTypeArguments() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+class C {
+  T call<T>(T value) => value;
+}
+int Function(int) f(C c) => c;
+''');
+    _assertSource('c', result.findNodeV1.singleImplicitCallReference);
+  }
+
+  @ToBeDeprecated('Tests the V1 projection.')
+  test_implicitCallReference_nonGeneric() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+class C {
+  int call(int value) => value;
+}
+int Function(int) f(C c) => c;
+''');
+    _assertSource('c', result.findNodeV1.singleImplicitCallReference);
+  }
+
+  test_implicitCallTearOff() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+class C {
+  int call(int value) => value;
+}
+int Function(int) f(C c) => c;
+''');
+    _assertSource('c', result.findNode.singleImplicitCallTearOff);
+  }
+
+  test_implicitFunctionInstantiation() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+T f<T>(T value) => value;
+const int Function(int) g = f;
+''');
+    _assertSource('f', result.findNode.singleImplicitFunctionInstantiation);
+  }
+
+  test_implicitFunctionInstantiation_implicitCallTearOff() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+class C {
+  T call<T>(T value) => value;
+}
+int Function(int) f(C c) => c;
+''');
+    _assertSource('c', result.findNode.singleImplicitFunctionInstantiation);
+    _assertSource('c', result.findNode.singleImplicitCallTearOff);
+  }
+
+  test_importPrefixedNameExpression() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+import 'dart:math' as math;
+var x = math.pi;
+''');
+    _assertSource(
+      'math.pi',
+      result.findNode.singleImportPrefixedNameExpression,
+    );
+  }
+
+  @ToBeDeprecated('Tests the V1 projection.')
+  test_prefixedIdentifier() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+import 'dart:math' as math;
+var x = math.pi;
+''');
+    _assertSource('math.pi', result.findNodeV1.singlePrefixedIdentifier);
+  }
+
+  @ToBeDeprecated('Tests the V1 projection.')
+  test_propertyAccess() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+var x = (0).isEven;
+''');
+    _assertSource('(0).isEven', result.findNodeV1.singlePropertyAccess);
+  }
+
+  test_receiverPropertyExtraction() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+var x = (0).isEven;
+''');
+    _assertSource(
+      '(0).isEven',
+      result.findNode.singleReceiverPropertyExtraction,
+    );
+  }
+
+  @ToBeDeprecated('Tests the V1 projection.')
+  test_simpleIdentifier() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+var foo = 0;
+var x = foo;
+''');
+    _assertSource('foo', result.findNodeV1.simple('foo;'));
+  }
+
+  test_unqualifiedNameExpression() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+var foo = 0;
+var x = foo;
+''');
+    _assertSource('foo', result.findNode.singleUnqualifiedNameExpression);
+  }
+
+  void _assertSource(String expected, AstNode node) {
+    expect(node.toString(), expected);
+  }
 }
 
 @reflectiveTest
@@ -131,6 +342,7 @@ class ToSourceVisitorTest extends ParserDiagnosticsTest {
     _assertSource(code, node);
   }
 
+  @ToBeDeprecated('Tests the V1 projection.')
   void test_toSource_ConstructorName_v1Projection() {
     var code = 'prefix.A.foo';
     var parseResult = parseTestCodeWithDiagnostics('''
@@ -143,6 +355,43 @@ final x = new $code();
     expect(node.toSource(), code);
   }
 
+  @ToBeDeprecated('Tests the V1 projection.')
+  void test_toSource_dotShorthandInvocation_v1Projection() {
+    var parseResult = parseTestCodeWithDiagnostics('''
+final x = .foo<int>(0, 1);
+''');
+    var node = parseResult.findNodeV1.singleDotShorthandInvocation;
+    expect(node.toSource(), '.foo<int>(0, 1)');
+  }
+
+  @ToBeDeprecated('Tests the V1 projection.')
+  void test_toSource_dotShorthandInvocation_v1Projection_withSelector() {
+    var parseResult = parseTestCodeWithDiagnostics('''
+final x = .foo<int>(0, 1).bar;
+''');
+    var node = parseResult.findNodeV1.singleDotShorthandInvocation;
+    expect(node.toSource(), '.foo<int>(0, 1)');
+  }
+
+  @ToBeDeprecated('Tests the V1 projection.')
+  void test_toSource_dotShorthandPropertyAccess_v1Projection() {
+    var parseResult = parseTestCodeWithDiagnostics('''
+final x = .foo;
+''');
+    var node = parseResult.findNodeV1.singleDotShorthandPropertyAccess;
+    expect(node.toSource(), '.foo');
+  }
+
+  @ToBeDeprecated('Tests the V1 projection.')
+  void test_toSource_dotShorthandPropertyAccess_v1Projection_withSelector() {
+    var parseResult = parseTestCodeWithDiagnostics('''
+final x = .foo.bar;
+''');
+    var node = parseResult.findNodeV1.singleDotShorthandPropertyAccess;
+    expect(node.toSource(), '.foo');
+  }
+
+  @ToBeDeprecated('Tests the V1 projection.')
   void test_toSource_InstanceCreationExpression_v1Projection() {
     var code = 'new prefix.A.foo()';
     var parseResult = parseTestCodeWithDiagnostics('''
@@ -814,6 +1063,24 @@ void f() {}
     _assertSource(code, node);
   }
 
+  void test_visitCommentReference_new() {
+    var code = '[C.new]';
+    var parseResult = parseTestCodeWithDiagnostics('''
+/// $code
+void f() {}
+''');
+    _assertSource(code, parseResult.findNode.singleCommentReference);
+  }
+
+  void test_visitCommentReference_operator() {
+    var code = '[p.C.operator +]';
+    var parseResult = parseTestCodeWithDiagnostics('''
+/// $code
+void f() {}
+''');
+    _assertSource(code, parseResult.findNode.singleCommentReference);
+  }
+
   void test_visitCompilationUnit_declaration() {
     var code = 'var a;';
     var parseResult = parseTestCodeWithDiagnostics(code);
@@ -1423,6 +1690,8 @@ $code
     var code = "export 'a.dart' show A hide B;";
     var parseResult = parseTestCodeWithDiagnostics('''
 $code
+//                     ^^^^
+// [diag.multipleCombinators] At most one 'show' or 'hide' combinator can be used on an import or export directive.
 ''');
     var node = parseResult.findNode.singleExportDirective;
     _assertSource(code, node);
@@ -2284,7 +2553,7 @@ void f() {
   $code;
 }
 ''');
-    var node = parseResult.findNode.singleFunctionExpressionInvocation;
+    var node = parseResult.findNode.singleCallInvocation;
     _assertSource(code, node);
   }
 
@@ -2295,7 +2564,7 @@ void f() {
   $code;
 }
 ''');
-    var node = parseResult.findNode.singleFunctionExpressionInvocation;
+    var node = parseResult.findNode.singleCallInvocation;
     _assertSource(code, node);
   }
 
@@ -2511,6 +2780,8 @@ $code
     var code = "import 'a.dart' show A hide B;";
     var parseResult = parseTestCodeWithDiagnostics('''
 $code
+//                     ^^^^
+// [diag.multipleCombinators] At most one 'show' or 'hide' combinator can be used on an import or export directive.
 ''');
     var node = parseResult.findNode.singleImportDirective;
     _assertSource(code, node);
@@ -2566,6 +2837,8 @@ $code
     var code = "import 'a.dart' as p show A hide B;";
     var parseResult = parseTestCodeWithDiagnostics('''
 $code
+//                          ^^^^
+// [diag.multipleCombinators] At most one 'show' or 'hide' combinator can be used on an import or export directive.
 ''');
     var node = parseResult.findNode.singleImportDirective;
     _assertSource(code, node);
@@ -2619,7 +2892,7 @@ import 'a.dart' $code;
     var parseResult = parseTestCodeWithDiagnostics('''
 final x = $code;
 ''');
-    var node = parseResult.findNode.singleIndexExpression2;
+    var node = parseResult.findNode.singleReceiverIndexExpression;
     _assertSource(code, node);
   }
 
@@ -2628,7 +2901,7 @@ final x = $code;
     var parseResult = parseTestCodeWithDiagnostics('''
 final x = $code;
 ''');
-    var node = parseResult.findNode.singleIndexExpression2;
+    var node = parseResult.findNode.singleReceiverIndexExpression;
     _assertSource(code, node);
   }
 
@@ -3152,50 +3425,6 @@ class A {
     _assertSource(code, node);
   }
 
-  void test_visitMethodInvocation_conditional() {
-    var code = 'a?.foo()';
-    var parseResult = parseTestCodeWithDiagnostics('''
-void f() {
-  $code;
-}
-''');
-    var node = parseResult.findNode.singleMethodInvocation;
-    _assertSource(code, node);
-  }
-
-  void test_visitMethodInvocation_noTarget() {
-    var code = 'foo()';
-    var parseResult = parseTestCodeWithDiagnostics('''
-void f() {
-  $code;
-}
-''');
-    var node = parseResult.findNode.singleMethodInvocation;
-    _assertSource(code, node);
-  }
-
-  void test_visitMethodInvocation_target() {
-    var code = 'a.foo()';
-    var parseResult = parseTestCodeWithDiagnostics('''
-void f() {
-  $code;
-}
-''');
-    var node = parseResult.findNode.singleMethodInvocation;
-    _assertSource(code, node);
-  }
-
-  void test_visitMethodInvocation_typeArguments() {
-    var code = 'foo<int>()';
-    var parseResult = parseTestCodeWithDiagnostics('''
-void f() {
-  $code;
-}
-''');
-    var node = parseResult.findNode.singleMethodInvocation;
-    _assertSource(code, node);
-  }
-
   void test_visitMixinDeclaration_augment() {
     var code = 'augment mixin M {}';
     var parseResult = parseTestCodeWithDiagnostics(code);
@@ -3376,6 +3605,70 @@ void f(x) {
     _assertSource('(3)', node);
   }
 
+  void test_visitParsedExpression_invocation_conditional() {
+    var code = 'a?.foo()';
+    var parseResult = parseTestCodeWithDiagnostics('''
+void f() {
+  $code;
+}
+''');
+    var node = parseResult.findNode.parsedExpression(code);
+    _assertSource(code, node);
+  }
+
+  void test_visitParsedExpression_invocation_noTarget() {
+    var code = 'foo()';
+    var parseResult = parseTestCodeWithDiagnostics('''
+void f() {
+  $code;
+}
+''');
+    var node = parseResult.findNode.parsedExpression(code);
+    _assertSource(code, node);
+  }
+
+  void test_visitParsedExpression_invocation_target() {
+    var code = 'a.foo()';
+    var parseResult = parseTestCodeWithDiagnostics('''
+void f() {
+  $code;
+}
+''');
+    var node = parseResult.findNode.parsedExpression(code);
+    _assertSource(code, node);
+  }
+
+  void test_visitParsedExpression_invocation_typeArguments() {
+    var code = 'foo<int>()';
+    var parseResult = parseTestCodeWithDiagnostics('''
+void f() {
+  $code;
+}
+''');
+    var node = parseResult.findNode.parsedExpression(code);
+    _assertSource(code, node);
+  }
+
+  void test_visitParsedExpression_nullAwareProperty() {
+    var code = 'foo?.bar';
+    var parseResult = parseTestCodeWithDiagnostics('''
+final x = $code;
+''');
+    var node = parseResult.findNode.parsedExpression(code);
+    _assertSource(code, node);
+  }
+
+  void test_visitParsedExpression_property() {
+    var code = 'foo.bar';
+    var parseResult = parseTestCodeWithDiagnostics('''
+int f() {
+  $code;
+}
+''');
+    var node = parseResult.findNode.parsedExpression(code);
+    _assertSource(code, node);
+  }
+
   void test_visitPartDirective() {
     var code = "part 'a.dart';";
     var parseResult = parseTestCodeWithDiagnostics(code);
@@ -3515,7 +3808,7 @@ int f() {
   $code;
 }
 ''');
-    var node = parseResult.findNode.singlePostfixIncrement;
+    var node = parseResult.findNode.singleIncrementOrDecrement;
     _assertSource(code, node);
   }
 
@@ -3530,17 +3823,6 @@ void f(x) {
 ''');
     var node = parseResult.findNode.singleNullAssertPattern;
     _assertSource('true!', node);
-  }
-
-  void test_visitPrefixedIdentifier() {
-    var code = 'foo.bar';
-    var parseResult = parseTestCodeWithDiagnostics('''
-int f() {
-  $code;
-}
-''');
-    var node = parseResult.findNode.singlePrefixedIdentifier;
-    _assertSource(code, node);
   }
 
   void test_visitPrefixExpression_precedence() {
@@ -3594,15 +3876,6 @@ class A() {
 }
 ''');
     var node = parseResult.findNode.singlePrimaryConstructorBody;
-    _assertSource(code, node);
-  }
-
-  void test_visitPropertyAccess_conditional() {
-    var code = 'foo?.bar';
-    var parseResult = parseTestCodeWithDiagnostics('''
-final x = $code;
-''');
-    var node = parseResult.findNode.singlePropertyAccess;
     _assertSource(code, node);
   }
 
@@ -3912,15 +4185,6 @@ class A {
     _assertSource(code, node);
   }
 
-  void test_visitSimpleIdentifier() {
-    var code = 'foo';
-    var parseResult = parseTestCodeWithDiagnostics('''
-var x = $code;
-''');
-    var node = parseResult.findNode.singleSimpleIdentifier;
-    _assertSource(code, node);
-  }
-
   void test_visitSimpleStringLiteral() {
     var code = "'str'";
     var parseResult = parseTestCodeWithDiagnostics('''
@@ -3977,18 +4241,6 @@ class A extends B {
 ''');
     var node = parseResult.findNode.singleSuperConstructorInvocation;
     _assertSource(code, node);
-  }
-
-  void test_visitSuperExpression() {
-    var parseResult = parseTestCodeWithDiagnostics('''
-class A {
-  void foo() {
-    super.foo();
-  }
-}
-''');
-    var node = parseResult.findNode.singleSuperExpression;
-    _assertSource('super', node);
   }
 
   void test_visitSuperFormalParameter_annotation() {
@@ -4068,6 +4320,18 @@ class A {
 ''');
     var node = parseResult.findNode.singleSuperFormalParameter;
     _assertSource(code, node);
+  }
+
+  void test_visitSuperReference() {
+    var parseResult = parseTestCodeWithDiagnostics('''
+class A {
+  void foo() {
+    super.foo();
+  }
+}
+''');
+    var node = parseResult.findNode.singleSuperReference;
+    _assertSource('super', node);
   }
 
   void test_visitSwitchCase_multipleLabels() {

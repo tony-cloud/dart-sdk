@@ -6,6 +6,7 @@
 library;
 
 import 'package:_fe_analyzer_shared/src/flow_analysis/flow_analysis.dart';
+import 'package:_fe_analyzer_shared/src/flow_analysis/flow_analysis_log.dart';
 import 'package:_fe_analyzer_shared/src/flow_analysis/flow_analysis_operations.dart';
 import 'package:_fe_analyzer_shared/src/type_inference/assigned_variables.dart';
 import 'package:_fe_analyzer_shared/src/type_inference/type_analyzer.dart';
@@ -98,6 +99,14 @@ class FlowAnalysisHelper {
   /// The mapping from expressions to their [ExpressionInfo]s.
   final Map<Expression, ExpressionInfo?> _expressionInfoMap = {};
 
+  /// The AST node that acts as the root of the flow analysis that's currently
+  /// in progress, or `null` if flow analysis isn't currently in progress.
+  ///
+  /// This is the node that was passed to [flowAnalysisRoot_enter]; when
+  /// [flowAnalysisRoot_exit] is called, the resulting [FlowAnalysisLog] is
+  /// stored in this node's [FlowAnalysisRootImpl.flowAnalysisLog].
+  FlowAnalysisRootImpl? _flowAnalysisRoot;
+
   /// Whether flow analysis should be configured with logging enabled.
   ///
   /// Flow analysis logging should be enabled during normal analysis of a source
@@ -147,29 +156,102 @@ class FlowAnalysisHelper {
       getExpressionInfo(expression),
       subExpressionType: SharedTypeView(expression.typeOrThrow),
       castType: SharedTypeView(typeAnnotation.typeOrThrow),
+      offset: node.asOperator.offset,
     );
   }
 
-  /// This method is called whenever the [ResolverVisitor] enters the body or
-  /// initializer of a top level declaration.
+  void breakStatement(BreakStatement node) {
+    var target = getLabelTarget(node, node.label?.element, isBreak: true);
+    flow!.handleBreak(target, offset: node.semicolon.offset);
+  }
+
+  /// Mark the [node] as unreachable if it is not covered by another node that
+  /// is already known to be unreachable.
+  void checkUnreachableNode(AstNode node) {
+    if (flow == null) return;
+    if (flow!.isReachable) return;
+
+    if (dataForTesting != null) {
+      dataForTesting!.unreachableNodes.add(node);
+    }
+  }
+
+  void continueStatement(ContinueStatement node) {
+    var target = getLabelTarget(node, node.label?.element, isBreak: false);
+    flow!.handleContinue(target, offset: node.semicolon.offset);
+  }
+
+  void declarePrimaryConstructorParameters(
+    List<FormalParameterElementImpl> primaryConstructorParameters, {
+    required int offset,
+  }) {
+    for (var parameter in primaryConstructorParameters) {
+      flow!.declare(
+        parameter,
+        SharedTypeView(parameter.type),
+        initialized: true,
+        offset: offset,
+      );
+    }
+  }
+
+  void executableDeclaration_enter(
+    AstNodeImpl node,
+    List<FormalParameterElementImpl>? parameters, {
+    required bool isClosure,
+    required int offset,
+  }) {
+    if (isClosure) {
+      flow!.functionExpression_begin(node, offset: offset);
+    }
+
+    if (parameters != null) {
+      for (var parameter in parameters) {
+        flow!.declare(
+          parameter,
+          SharedTypeView(parameter.type),
+          initialized: true,
+          offset: offset,
+        );
+      }
+    }
+  }
+
+  void executableDeclaration_exit(
+    FunctionBody body,
+    bool isClosure, {
+    required int offset,
+  }) {
+    if (isClosure) {
+      flow!.functionExpression_end(offset: offset);
+    }
+    if (!flow!.isReachable) {
+      dataForTesting?.functionBodiesThatDontComplete.add(body);
+    }
+  }
+
+  /// This method is called whenever the [ResolverVisitor] enters a *flow
+  /// analysis root* (see [FlowAnalysisRootImpl]).
   ///
   /// It causes flow analysis to be initialized.
   ///
-  /// [node] is the top level declaration that is being entered. [parameters] is
+  /// [node] is the flow analysis root that is being entered. [parameters] is
   /// the formal parameter list of [node], or `null` if [node] doesn't have a
   /// formal parameter list.
   ///
-  /// [visit] is a callback that can be used to visit the body or initializer of
-  /// the top level declaration. This is used to compute assigned variables
-  /// information within the body or initializer. If `null`, the entire [node]
-  /// will be visited.
-  void bodyOrInitializer_enter(
-    AstNodeImpl node,
+  /// [visit] is a callback that can be used to visit the region of code rooted
+  /// at [node]. This is used to compute assigned variables information within
+  /// the region. If `null`, the entire [node] will be visited.
+  void flowAnalysisRoot_enter(
+    FlowAnalysisRootImpl node,
     List<FormalParameterElementImpl>? parameters, {
     void Function(AstVisitor2<Object?> visitor)? visit,
+    required int offset,
   }) {
-    inferenceLogWriter?.enterBodyOrInitializer(node);
+    inferenceLogWriter?.enterFlowAnalysisRoot(node);
     assert(flow == null);
+    assert(_flowAnalysisRoot == null);
+    _flowAnalysisRoot = node;
     assignedVariables = computeAssignedVariables(
       node,
       parameters,
@@ -186,106 +268,59 @@ class FlowAnalysisHelper {
     }
     flow =
         FlowAnalysis<
-          AstNodeImpl,
-          StatementImpl,
-          ExpressionImpl,
-          PromotableElementImpl
-        >(
-          typeOperations,
-          assignedVariables!,
-          typeAnalyzerOptions: typeAnalyzerOptions,
-          enableLog: enableLog,
-        );
+            AstNodeImpl,
+            StatementImpl,
+            ExpressionImpl,
+            PromotableElementImpl
+          >(
+            typeOperations,
+            assignedVariables!,
+            typeAnalyzerOptions: typeAnalyzerOptions,
+            enableLog: enableLog,
+          )
+          ..checkOffset(offset);
   }
 
-  /// This method is called whenever the [ResolverVisitor] leaves the body or
-  /// initializer of a top level declaration.
-  void bodyOrInitializer_exit() {
-    inferenceLogWriter?.exitBodyOrInitializer();
+  /// This method is called whenever the [ResolverVisitor] leaves a *flow
+  /// analysis root* (see [FlowAnalysisRootImpl]).
+  ///
+  /// The [FlowAnalysisLog] that was collected by flow analysis during
+  /// resolution of the region of code is stored in
+  /// [FlowAnalysisRootImpl.flowAnalysisLog] of the node that was passed to
+  /// [flowAnalysisRoot_enter]. (If flow analysis logging is not currently
+  /// enabled, `null` is stored.)
+  void flowAnalysisRoot_exit() {
+    inferenceLogWriter?.exitFlowAnalysisRoot();
     // Set this.flow to null before doing any clean-up so that if an exception
     // is raised, the state is already updated correctly, and we don't have
     // cascading failures.
     var flow = this.flow;
     this.flow = null;
     assignedVariables = null;
+    var flowAnalysisRoot = _flowAnalysisRoot;
+    _flowAnalysisRoot = null;
 
     flow!.finish();
+    flowAnalysisRoot!.flowAnalysisLog = flow.getLog();
   }
 
-  void breakStatement(BreakStatement node) {
-    var target = getLabelTarget(node, node.label?.element, isBreak: true);
-    flow!.handleBreak(target);
-  }
-
-  /// Mark the [node] as unreachable if it is not covered by another node that
-  /// is already known to be unreachable.
-  void checkUnreachableNode(AstNode node) {
-    if (flow == null) return;
-    if (flow!.isReachable) return;
-
-    if (dataForTesting != null) {
-      dataForTesting!.unreachableNodes.add(node);
-    }
-  }
-
-  void continueStatement(ContinueStatement node) {
-    var target = getLabelTarget(node, node.label?.element, isBreak: false);
-    flow!.handleContinue(target);
-  }
-
-  void declarePrimaryConstructorParameters(
-    List<FormalParameterElementImpl> primaryConstructorParameters,
-  ) {
-    for (var parameter in primaryConstructorParameters) {
-      flow!.declare(
-        parameter,
-        SharedTypeView(parameter.type),
-        initialized: true,
-      );
-    }
-  }
-
-  void executableDeclaration_enter(
-    AstNodeImpl node,
-    List<FormalParameterElementImpl>? parameters, {
-    required bool isClosure,
+  void for_bodyBegin(
+    AstNode node,
+    ExpressionImpl? condition, {
+    required int offset,
   }) {
-    if (isClosure) {
-      flow!.functionExpression_begin(node);
-    }
-
-    if (parameters != null) {
-      for (var parameter in parameters) {
-        flow!.declare(
-          parameter,
-          SharedTypeView(parameter.type),
-          initialized: true,
-        );
-      }
-    }
-  }
-
-  void executableDeclaration_exit(FunctionBody body, bool isClosure) {
-    if (isClosure) {
-      flow!.functionExpression_end();
-    }
-    if (!flow!.isReachable) {
-      dataForTesting?.functionBodiesThatDontComplete.add(body);
-    }
-  }
-
-  void for_bodyBegin(AstNode node, ExpressionImpl? condition) {
     flow?.for_bodyBegin(
       node is StatementImpl ? node : null,
       switch (condition) {
         null => flow?.booleanLiteral(true),
         var condition => getExpressionInfo(condition),
       },
+      offset: offset,
     );
   }
 
-  void for_conditionBegin(AstNodeImpl node) {
-    flow?.for_conditionBegin(node);
+  void for_conditionBegin(AstNodeImpl node, {required int offset}) {
+    flow?.for_conditionBegin(node, offset: offset);
   }
 
   /// Gets the [ExpressionInfo] associated with the [expression].
@@ -339,13 +374,13 @@ class FlowAnalysisHelper {
   void labeledStatement_enter(LabeledStatementImpl node) {
     if (flow == null) return;
 
-    flow!.labeledStatement_begin(node);
+    flow!.labeledStatement_begin(node, offset: node.offset);
   }
 
   void labeledStatement_exit(LabeledStatement node) {
     if (flow == null) return;
 
-    flow!.labeledStatement_end();
+    flow!.labeledStatement_end(offset: node.statement.endToken.offset);
   }
 
   /// Associates [expression] with the given [expressionInfo] object, for later
@@ -355,6 +390,16 @@ class FlowAnalysisHelper {
     ExpressionInfo? expressionInfo,
   ) {
     _expressionInfoMap[expression] = expressionInfo;
+  }
+
+  /// Moves flow information when resolution replaces an expression node.
+  void transferExpressionInfo(
+    Expression oldExpression,
+    Expression newExpression,
+  ) {
+    if (_expressionInfoMap.containsKey(oldExpression)) {
+      _expressionInfoMap[newExpression] = _expressionInfoMap[oldExpression];
+    }
   }
 
   /// Transfers any test data that was recorded for [oldNode] so that it is now
@@ -382,6 +427,7 @@ class FlowAnalysisHelper {
           declaredElement,
           SharedTypeView(declaredElement.type),
           initialized: variable.initializer2 != null,
+          offset: node.offset,
         );
       }
     }
@@ -389,21 +435,23 @@ class FlowAnalysisHelper {
 
   /// Runs [operation] with flow analysis available for [node].
   ///
-  /// If flow analysis is already active, reuses it. Otherwise this method
-  /// creates a body-or-initializer flow context and closes it after
-  /// [operation].
+  /// If flow analysis is already active, reuses it. Otherwise this method makes
+  /// [node] a flow analysis root, and closes the resulting flow analysis region
+  /// after [operation].
   T withFlowAnalysis<T>({
-    required AstNodeImpl node,
+    required FlowAnalysisRootImpl node,
     required List<FormalParameterElementImpl>? formalParameters,
     required T Function() operation,
+    required int offset,
   }) {
     if (isActive) {
       return operation();
     }
 
-    bodyOrInitializer_enter(node, formalParameters);
+    flowAnalysisRoot_enter(node, formalParameters, offset: offset);
+    flow!.checkOffset(offset);
     var result = operation();
-    bodyOrInitializer_exit();
+    flowAnalysisRoot_exit();
     return result;
   }
 
@@ -1055,7 +1103,7 @@ class _AssignedVariablesVisitor extends RecursiveAstVisitor2<void> {
     node.target2?.accept2(this);
     var parameters = node.parameters;
     if (parameters != null) {
-      for (var parameter in parameters.parameters) {
+      for (var parameter in parameters.allFormalParameters) {
         var element = parameter.declaredFragment?.element;
         if (element is FormalParameterElementImpl) {
           assignedVariables.declare(element);
@@ -1071,20 +1119,6 @@ class _AssignedVariablesVisitor extends RecursiveAstVisitor2<void> {
     var element = node.element;
     if (element is PromotableElementImpl) {
       assignedVariables.write(element);
-    }
-  }
-
-  @override
-  void visitAssignmentExpression(AssignmentExpression node) {
-    var left = node.leftHandSide2;
-
-    super.visitAssignmentExpression(node);
-
-    if (left is SimpleIdentifier) {
-      var element = left.element;
-      if (element is PromotableElementImpl) {
-        assignedVariables.write(element);
-      }
     }
   }
 
@@ -1202,6 +1236,15 @@ class _AssignedVariablesVisitor extends RecursiveAstVisitor2<void> {
   }
 
   @override
+  void visitIncrementOrDecrementExpression(
+    IncrementOrDecrementExpression node,
+  ) {
+    _readAssignmentTarget(node.target);
+    node.visitChildren2(this);
+    _writeAssignmentTarget(node.target);
+  }
+
+  @override
   void visitLogicalAnd(LogicalAnd node) {
     node.leftOperand.accept2(this);
     assignedVariables.beginNode();
@@ -1222,38 +1265,6 @@ class _AssignedVariablesVisitor extends RecursiveAstVisitor2<void> {
       assignedVariables.declare(variable);
     }
     super.visitPatternVariableDeclaration(node);
-  }
-
-  @override
-  void visitPostfixDecrement(PostfixDecrement node) {
-    _visitIncrementOrDecrementExpression(node);
-  }
-
-  @override
-  void visitPostfixIncrement(PostfixIncrement node) {
-    _visitIncrementOrDecrementExpression(node);
-  }
-
-  @override
-  void visitPrefixDecrement(PrefixDecrement node) {
-    _visitIncrementOrDecrementExpression(node);
-  }
-
-  @override
-  void visitPrefixIncrement(PrefixIncrement node) {
-    _visitIncrementOrDecrementExpression(node);
-  }
-
-  @override
-  void visitSimpleIdentifier(SimpleIdentifier node) {
-    var element = node.element;
-    if (element is PromotableElementImpl &&
-        node.inGetterContext() &&
-        node.parent2 is! FormalParameter &&
-        node.parent2 is! CatchClause &&
-        node.parent2 is! CommentReference) {
-      assignedVariables.read(element);
-    }
   }
 
   @override
@@ -1311,6 +1322,15 @@ class _AssignedVariablesVisitor extends RecursiveAstVisitor2<void> {
     assignedVariables.endNode(node);
 
     finallyBlock?.accept2(this);
+  }
+
+  @override
+  void visitUnqualifiedNameExpression(
+    covariant UnqualifiedNameExpressionImpl node,
+  ) {
+    if (node.scopeLookupResult?.getter case PromotableElementImpl element) {
+      assignedVariables.read(element);
+    }
   }
 
   @override
@@ -1428,14 +1448,6 @@ class _AssignedVariablesVisitor extends RecursiveAstVisitor2<void> {
     }
   }
 
-  void _visitIncrementOrDecrementExpression(
-    IncrementOrDecrementExpression node,
-  ) {
-    _readAssignmentTarget(node.target);
-    node.visitChildren2(this);
-    _writeAssignmentTarget(node.target);
-  }
-
   void _writeAssignmentTarget(AssignmentTarget target) {
     if (target is UnqualifiedNameAssignmentTargetImpl) {
       // Assigned-variable collection runs before expression resolution fills
@@ -1454,26 +1466,6 @@ class _LocalVariableTypeProvider implements LocalVariableTypeProvider {
   final FlowAnalysisHelper _manager;
 
   _LocalVariableTypeProvider(this._manager);
-
-  @override
-  TypeImpl getType(SimpleIdentifierImpl node, {required bool isRead}) {
-    var variable = node.element as InternalVariableElement;
-    var flow = _manager.flow;
-    if (variable is PromotableElementImpl && flow != null) {
-      SharedTypeView? promotedType;
-      if (isRead) {
-        ExpressionInfo expressionInfo;
-        (promotedType, expressionInfo) = flow.variableRead(variable);
-        _manager.storeExpressionInfo(node, expressionInfo);
-      } else {
-        promotedType = flow.promotedType(variable);
-      }
-      if (promotedType != null) {
-        return promotedType.unwrapTypeView<TypeImpl>();
-      }
-    }
-    return variable.type;
-  }
 
   @override
   TypeImpl getWriteType(InternalVariableElement element) {

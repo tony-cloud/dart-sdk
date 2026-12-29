@@ -431,7 +431,10 @@ class UntaggedObject : public AllStatic {
 };
 
 class UntaggedClosure : public AllStatic {
+  static const word kInstantiatorTypeArgumentsIndexBitsPos;
+  static const word kInstantiatorTypeArgumentsIndexBitsSize;
   static const word kHasDelayedTypeArgumentsBit;
+  static const word kDelayedTypeArgumentsIndex;
   static const word kHasInstantiatorTypeArgumentsBit;
   static const word kHasFunctionTypeArgumentsBit;
   static const word kFunctionTypeArgumentsIndexBitsPos;
@@ -470,6 +473,7 @@ class UntaggedTypeParameter : public AllStatic {
 
 class Object : public AllStatic {
  public:
+  static const word kHashBits;
   // Offset of the tags word.
   static word tags_offset();
   static word InstanceSize();
@@ -945,6 +949,12 @@ class CompressedStackMaps : public AllStatic {
   static word PayloadHeaderSize();
 };
 
+class LocalVarDescriptor : public AllStatic {
+ public:
+  static word InstanceSize();
+  FINAL_CLASS();
+};
+
 class LocalVarDescriptors : public AllStatic {
  public:
   static word element_offset(intptr_t index);
@@ -1399,6 +1409,13 @@ class IsolateGroup : public AllStatic {
   static word cached_class_table_table_offset();
 };
 
+class VMTag : public AllStatic {
+ public:
+  static const word kDartTagId;
+  static const word kRuntimeTagId;
+  static const word kNativeTagId;
+};
+
 class ClassTable : public AllStatic {
  public:
 #if !defined(PRODUCT)
@@ -1483,6 +1500,7 @@ class SubtypeTestCache : public AllStatic {
   static word num_inputs_offset();
 
   static const word kMaxInputs;
+  static const word kMaxLinearCacheSize;
   static const word kTestEntryLength;
   static const word kInstanceCidOrSignature;
   static const word kDestinationType;
@@ -1629,6 +1647,7 @@ class TypeArguments : public AllStatic {
   static word InstanceSize();
   FINAL_CLASS();
 
+  static const word kAllDynamicHash;
   static const word kMaxElements;
 };
 
@@ -1653,6 +1672,34 @@ class ForwardingCorpse : public AllStatic {
 class FieldTable : public AllStatic {
  public:
   static word OffsetOf(const dart::Field& field);
+};
+
+class CallbackMetadata : public AllStatic {
+ public:
+  static const word kCall;
+  static const word kTailCall;
+  static const word kCallRet4;
+
+  static word InstanceSize();
+  static word entry_point_offset();
+  static word type_offset();
+  static word epilogue_offset();
+  static word caller_thread_offset();
+  static word caller_vm_tag_offset();
+  static word function_handle_offset();
+  static word interpreted_runtime_entry_offset();
+};
+
+class CallbackContext : public AllStatic {
+ public:
+  static const word kNumIntegerArguments;
+  static const word kNumDoubleArguments;
+
+  static word InstanceSize();
+  static word integer_arguments_offset();
+  static word double_arguments_offset();
+  static word return_struct_pointer_offset();
+  static word sp_offset();
 };
 
 void UnboxFieldIfSupported(const dart::Field& field,

@@ -349,6 +349,9 @@ class GeneralizingAstVisitor<R> implements AstVisitor<R> {
   R? visitFunctionExpressionInvocation(FunctionExpressionInvocation node) =>
       visitInvocationExpression(node);
 
+  @experimental
+  R? visitFunctionInvocation(FunctionInvocation node) => visitExpression(node);
+
   @override
   R? visitFunctionReference(FunctionReference node) =>
       visitCommentReferableExpression(node);
@@ -397,17 +400,21 @@ class GeneralizingAstVisitor<R> implements AstVisitor<R> {
   R? visitImportPrefixReference(ImportPrefixReference node) => visitNode(node);
 
   @experimental
-  R? visitIncrementOrDecrementExpression(IncrementOrDecrementExpression node) =>
-      visitExpression(node);
+  R? visitIndexAssignmentTarget(IndexAssignmentTarget node) =>
+      visitAssignmentTarget(node);
 
   @override
   R? visitIndexExpression(IndexExpression node) => visitExpression(node);
+
+  @experimental
+  R? visitIndexExpression2(IndexExpression2 node) => visitExpression(node);
 
   @override
   R? visitInstanceCreationExpression(InstanceCreationExpression node) =>
       visitExpression(node);
 
-  R? visitInstanceReceiver(InstanceReceiver node) => visitNode(node);
+  @experimental
+  R? visitInstanceReceiver(InstanceReceiver node) => visitNamedReceiver(node);
 
   @override
   R? visitIntegerLiteral(IntegerLiteral node) => visitLiteral(node);
@@ -482,6 +489,13 @@ class GeneralizingAstVisitor<R> implements AstVisitor<R> {
 
   @override
   R? visitNamedArgument(NamedArgument node) => visitNode(node);
+
+  @experimental
+  R? visitNamedFunctionInvocation(NamedFunctionInvocation node) =>
+      visitFunctionInvocation(node);
+
+  @experimental
+  R? visitNamedReceiver(NamedReceiver node) => visitNode(node);
 
   @override
   R? visitNamedType(NamedType node) => visitTypeAnnotation(node);
@@ -580,9 +594,6 @@ class GeneralizingAstVisitor<R> implements AstVisitor<R> {
   @experimental
   R? visitPropertyAssignmentTarget(PropertyAssignmentTarget node) =>
       visitAssignmentTarget(node);
-
-  @experimental
-  R? visitPropertyExtraction(PropertyExtraction node) => visitExpression(node);
 
   @override
   R? visitRecordLiteral(RecordLiteral node) => visitLiteral(node);
@@ -727,8 +738,7 @@ class GeneralizingAstVisitor<R> implements AstVisitor<R> {
   R? visitTypedLiteral(TypedLiteral node) => visitLiteral(node);
 
   @override
-  R? visitTypeLiteral(TypeLiteral node) =>
-      visitCommentReferableExpression(node);
+  R? visitTypeLiteral(TypeLiteral node) => visitExpression(node);
 
   @override
   R? visitTypeParameter(TypeParameter node) => visitDeclaration(node);
@@ -1976,12 +1986,6 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
   }
 
   @override
-  R? visitAssignmentExpression(AssignmentExpression node) {
-    node.visitChildren2(this);
-    return null;
-  }
-
-  @override
   R? visitAwaitExpression(AwaitExpression node) {
     node.visitChildren2(this);
     return null;
@@ -2030,6 +2034,13 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
     return null;
   }
 
+  @experimental
+  @override
+  R? visitCallInvocation(CallInvocation node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
   @override
   R? visitCascadeExpression(CascadeExpression node) {
     node.visitChildren2(this);
@@ -2046,6 +2057,13 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
   @experimental
   @override
   R? visitCascadeIndexExpression(CascadeIndexExpression node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitCascadeMethodInvocation(CascadeMethodInvocation node) {
     node.visitChildren2(this);
     return null;
   }
@@ -2124,6 +2142,13 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
 
   @override
   R? visitCommentReference(CommentReference node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitCommentReferenceComponent(CommentReferenceComponent node) {
     node.visitChildren2(this);
     return null;
   }
@@ -2243,22 +2268,25 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
     return null;
   }
 
+  @experimental
   @override
-  R? visitDotShorthandConstructorInvocation(
-    DotShorthandConstructorInvocation node,
+  R? visitDotShorthandConstructorInvocation2(
+    DotShorthandConstructorInvocation2 node,
   ) {
     node.visitChildren2(this);
     return null;
   }
 
+  @experimental
   @override
-  R? visitDotShorthandInvocation(DotShorthandInvocation node) {
+  R? visitDotShorthandMethodInvocation(DotShorthandMethodInvocation node) {
     node.visitChildren2(this);
     return null;
   }
 
+  @experimental
   @override
-  R? visitDotShorthandPropertyAccess(DotShorthandPropertyAccess node) {
+  R? visitDotShorthandNameExpression(DotShorthandNameExpression node) {
     node.visitChildren2(this);
     return null;
   }
@@ -2353,8 +2381,9 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
     return null;
   }
 
+  @experimental
   @override
-  R? visitExtensionOverride(ExtensionOverride node) {
+  R? visitExtensionOverride2(ExtensionOverride2 node) {
     node.visitChildren2(this);
     return null;
   }
@@ -2455,14 +2484,9 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
     return null;
   }
 
+  @experimental
   @override
-  R? visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
-    node.visitChildren2(this);
-    return null;
-  }
-
-  @override
-  R? visitFunctionReference(FunctionReference node) {
+  R? visitFunctionInstantiation(FunctionInstantiation node) {
     node.visitChildren2(this);
     return null;
   }
@@ -2544,14 +2568,45 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
     return null;
   }
 
+  @experimental
   @override
-  R? visitImplicitCallReference(ImplicitCallReference node) {
+  R? visitImplicitCallTearOff(ImplicitCallTearOff node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitImplicitFunctionInstantiation(ImplicitFunctionInstantiation node) {
     node.visitChildren2(this);
     return null;
   }
 
   @override
   R? visitImportDirective(ImportDirective node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitImportPrefixedAssignmentTarget(ImportPrefixedAssignmentTarget node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitImportPrefixedFunctionInvocation(
+    ImportPrefixedFunctionInvocation node,
+  ) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitImportPrefixedNameExpression(ImportPrefixedNameExpression node) {
     node.visitChildren2(this);
     return null;
   }
@@ -2564,20 +2619,7 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
 
   @experimental
   @override
-  R? visitIndexAssignmentTarget(IndexAssignmentTarget node) {
-    node.visitChildren2(this);
-    return null;
-  }
-
-  @override
-  R? visitIndexExpression(IndexExpression node) {
-    node.visitChildren2(this);
-    return null;
-  }
-
-  @experimental
-  @override
-  R? visitIndexExpression2(IndexExpression2 node) {
+  R? visitIncrementOrDecrementExpression(IncrementOrDecrementExpression node) {
     node.visitChildren2(this);
     return null;
   }
@@ -2605,6 +2647,38 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
   R? visitInvalidExpressionAssignmentTarget(
     InvalidExpressionAssignmentTarget node,
   ) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitInvalidExtensionOverrideAssignmentTarget(
+    InvalidExtensionOverrideAssignmentTarget node,
+  ) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitInvalidExtensionOverrideExpression(
+    InvalidExtensionOverrideExpression node,
+  ) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitInvalidSuperAssignmentTarget(InvalidSuperAssignmentTarget node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitInvalidSuperExpression(InvalidSuperExpression node) {
     node.visitChildren2(this);
     return null;
   }
@@ -2716,12 +2790,6 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
   }
 
   @override
-  R? visitMethodInvocation(MethodInvocation node) {
-    node.visitChildren2(this);
-    return null;
-  }
-
-  @override
   R? visitMixinDeclaration(MixinDeclaration node) {
     node.visitChildren2(this);
     return null;
@@ -2819,6 +2887,73 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
     return null;
   }
 
+  @experimental
+  @override
+  R? visitParsedCascadeName(ParsedCascadeName node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitParsedDotShorthandExpression(ParsedDotShorthandExpression node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitParsedDotShorthandName(ParsedDotShorthandName node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitParsedNameAccess(ParsedNameAccess node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitParsedNameAccessAssignmentTarget(
+    ParsedNameAccessAssignmentTarget node,
+  ) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitParsedTypeArguments(ParsedTypeArguments node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitParsedUnqualifiedName(ParsedUnqualifiedName node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitParsedUnqualifiedNameAssignmentTarget(
+    ParsedUnqualifiedNameAssignmentTarget node,
+  ) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitParsedValueArguments(ParsedValueArguments node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
   @override
   R? visitPartDirective(PartDirective node) {
     node.visitChildren2(this);
@@ -2863,40 +2998,6 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
     return null;
   }
 
-  @experimental
-  @override
-  R? visitPostfixDecrement(PostfixDecrement node) {
-    node.visitChildren2(this);
-    return null;
-  }
-
-  @experimental
-  @override
-  R? visitPostfixIncrement(PostfixIncrement node) {
-    node.visitChildren2(this);
-    return null;
-  }
-
-  @experimental
-  @override
-  R? visitPrefixDecrement(PrefixDecrement node) {
-    node.visitChildren2(this);
-    return null;
-  }
-
-  @override
-  R? visitPrefixedIdentifier(PrefixedIdentifier node) {
-    node.visitChildren2(this);
-    return null;
-  }
-
-  @experimental
-  @override
-  R? visitPrefixIncrement(PrefixIncrement node) {
-    node.visitChildren2(this);
-    return null;
-  }
-
   @override
   R? visitPrimaryConstructorBody(PrimaryConstructorBody node) {
     node.visitChildren2(this);
@@ -2915,8 +3016,23 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
     return null;
   }
 
+  @experimental
   @override
-  R? visitPropertyAccess(PropertyAccess node) {
+  R? visitReceiverIndexAssignmentTarget(ReceiverIndexAssignmentTarget node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitReceiverIndexExpression(ReceiverIndexExpression node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitReceiverMethodInvocation(ReceiverMethodInvocation node) {
     node.visitChildren2(this);
     return null;
   }
@@ -3047,12 +3163,6 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
   }
 
   @override
-  R? visitSimpleIdentifier(SimpleIdentifier node) {
-    node.visitChildren2(this);
-    return null;
-  }
-
-  @override
   R? visitSimpleStringLiteral(SimpleStringLiteral node) {
     node.visitChildren2(this);
     return null;
@@ -3060,6 +3170,13 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
 
   @override
   R? visitSpreadElement(SpreadElement node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitStaticQualifier(StaticQualifier node) {
     node.visitChildren2(this);
     return null;
   }
@@ -3077,13 +3194,14 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
   }
 
   @override
-  R? visitSuperExpression(SuperExpression node) {
+  R? visitSuperFormalParameter(SuperFormalParameter node) {
     node.visitChildren2(this);
     return null;
   }
 
+  @experimental
   @override
-  R? visitSuperFormalParameter(SuperFormalParameter node) {
+  R? visitSuperReference(SuperReference node) {
     node.visitChildren2(this);
     return null;
   }
@@ -3194,9 +3312,23 @@ class RecursiveAstVisitor2<R> implements AstVisitor2<R> {
 
   @experimental
   @override
+  R? visitUnqualifiedFunctionInvocation(UnqualifiedFunctionInvocation node) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
   R? visitUnqualifiedNameAssignmentTarget(
     UnqualifiedNameAssignmentTarget node,
   ) {
+    node.visitChildren2(this);
+    return null;
+  }
+
+  @experimental
+  @override
+  R? visitUnqualifiedNameExpression(UnqualifiedNameExpression node) {
     node.visitChildren2(this);
     return null;
   }
@@ -3877,9 +4009,6 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
   R? visitAssignedVariablePattern(AssignedVariablePattern node) => null;
 
   @override
-  R? visitAssignmentExpression(AssignmentExpression node) => null;
-
-  @override
   R? visitAwaitExpression(AwaitExpression node) => null;
 
   @experimental
@@ -3904,6 +4033,10 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitBreakStatement(BreakStatement node) => null;
 
+  @experimental
+  @override
+  R? visitCallInvocation(CallInvocation node) => null;
+
   @override
   R? visitCascadeExpression(CascadeExpression node) => null;
 
@@ -3915,6 +4048,10 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
   @experimental
   @override
   R? visitCascadeIndexExpression(CascadeIndexExpression node) => null;
+
+  @experimental
+  @override
+  R? visitCascadeMethodInvocation(CascadeMethodInvocation node) => null;
 
   @experimental
   @override
@@ -3957,6 +4094,10 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
 
   @override
   R? visitCommentReference(CommentReference node) => null;
+
+  @experimental
+  @override
+  R? visitCommentReferenceComponent(CommentReferenceComponent node) => null;
 
   @override
   R? visitCompilationUnit(CompilationUnit node) => null;
@@ -4019,16 +4160,20 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitDoStatement(DoStatement node) => null;
 
+  @experimental
   @override
-  R? visitDotShorthandConstructorInvocation(
-    DotShorthandConstructorInvocation node,
+  R? visitDotShorthandConstructorInvocation2(
+    DotShorthandConstructorInvocation2 node,
   ) => null;
 
+  @experimental
   @override
-  R? visitDotShorthandInvocation(DotShorthandInvocation node) => null;
+  R? visitDotShorthandMethodInvocation(DotShorthandMethodInvocation node) =>
+      null;
 
+  @experimental
   @override
-  R? visitDotShorthandPropertyAccess(DotShorthandPropertyAccess node) => null;
+  R? visitDotShorthandNameExpression(DotShorthandNameExpression node) => null;
 
   @override
   R? visitDottedName(DottedName node) => null;
@@ -4075,8 +4220,9 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitExtensionOnClause(ExtensionOnClause node) => null;
 
+  @experimental
   @override
-  R? visitExtensionOverride(ExtensionOverride node) => null;
+  R? visitExtensionOverride2(ExtensionOverride2 node) => null;
 
   @override
   R? visitExtensionTypeDeclaration(ExtensionTypeDeclaration node) => null;
@@ -4128,12 +4274,9 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitFunctionExpression(FunctionExpression node) => null;
 
+  @experimental
   @override
-  R? visitFunctionExpressionInvocation(FunctionExpressionInvocation node) =>
-      null;
-
-  @override
-  R? visitFunctionReference(FunctionReference node) => null;
+  R? visitFunctionInstantiation(FunctionInstantiation node) => null;
 
   @override
   R? visitFunctionTypeAlias(FunctionTypeAlias node) => null;
@@ -4176,25 +4319,41 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitImplementsClause(ImplementsClause node) => null;
 
+  @experimental
   @override
-  R? visitImplicitCallReference(ImplicitCallReference node) => null;
+  R? visitImplicitCallTearOff(ImplicitCallTearOff node) => null;
+
+  @experimental
+  @override
+  R? visitImplicitFunctionInstantiation(ImplicitFunctionInstantiation node) =>
+      null;
 
   @override
   R? visitImportDirective(ImportDirective node) => null;
+
+  @experimental
+  @override
+  R? visitImportPrefixedAssignmentTarget(ImportPrefixedAssignmentTarget node) =>
+      null;
+
+  @experimental
+  @override
+  R? visitImportPrefixedFunctionInvocation(
+    ImportPrefixedFunctionInvocation node,
+  ) => null;
+
+  @experimental
+  @override
+  R? visitImportPrefixedNameExpression(ImportPrefixedNameExpression node) =>
+      null;
 
   @override
   R? visitImportPrefixReference(ImportPrefixReference node) => null;
 
   @experimental
   @override
-  R? visitIndexAssignmentTarget(IndexAssignmentTarget node) => null;
-
-  @override
-  R? visitIndexExpression(IndexExpression node) => null;
-
-  @experimental
-  @override
-  R? visitIndexExpression2(IndexExpression2 node) => null;
+  R? visitIncrementOrDecrementExpression(IncrementOrDecrementExpression node) =>
+      null;
 
   @override
   R? visitIntegerLiteral(IntegerLiteral node) => null;
@@ -4210,6 +4369,27 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
   R? visitInvalidExpressionAssignmentTarget(
     InvalidExpressionAssignmentTarget node,
   ) => null;
+
+  @experimental
+  @override
+  R? visitInvalidExtensionOverrideAssignmentTarget(
+    InvalidExtensionOverrideAssignmentTarget node,
+  ) => null;
+
+  @experimental
+  @override
+  R? visitInvalidExtensionOverrideExpression(
+    InvalidExtensionOverrideExpression node,
+  ) => null;
+
+  @experimental
+  @override
+  R? visitInvalidSuperAssignmentTarget(InvalidSuperAssignmentTarget node) =>
+      null;
+
+  @experimental
+  @override
+  R? visitInvalidSuperExpression(InvalidSuperExpression node) => null;
 
   @override
   R? visitIsExpression(IsExpression node) => null;
@@ -4267,9 +4447,6 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
   R? visitMethodDeclaration2(MethodDeclaration2 node) => null;
 
   @override
-  R? visitMethodInvocation(MethodInvocation node) => null;
-
-  @override
   R? visitMixinDeclaration(MixinDeclaration node) => null;
 
   @override
@@ -4319,6 +4496,47 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitParenthesizedPattern(ParenthesizedPattern node) => null;
 
+  @experimental
+  @override
+  R? visitParsedCascadeName(ParsedCascadeName node) => null;
+
+  @experimental
+  @override
+  R? visitParsedDotShorthandExpression(ParsedDotShorthandExpression node) =>
+      null;
+
+  @experimental
+  @override
+  R? visitParsedDotShorthandName(ParsedDotShorthandName node) => null;
+
+  @experimental
+  @override
+  R? visitParsedNameAccess(ParsedNameAccess node) => null;
+
+  @experimental
+  @override
+  R? visitParsedNameAccessAssignmentTarget(
+    ParsedNameAccessAssignmentTarget node,
+  ) => null;
+
+  @experimental
+  @override
+  R? visitParsedTypeArguments(ParsedTypeArguments node) => null;
+
+  @experimental
+  @override
+  R? visitParsedUnqualifiedName(ParsedUnqualifiedName node) => null;
+
+  @experimental
+  @override
+  R? visitParsedUnqualifiedNameAssignmentTarget(
+    ParsedUnqualifiedNameAssignmentTarget node,
+  ) => null;
+
+  @experimental
+  @override
+  R? visitParsedValueArguments(ParsedValueArguments node) => null;
+
   @override
   R? visitPartDirective(PartDirective node) => null;
 
@@ -4342,25 +4560,6 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
     PatternVariableDeclarationStatement node,
   ) => null;
 
-  @experimental
-  @override
-  R? visitPostfixDecrement(PostfixDecrement node) => null;
-
-  @experimental
-  @override
-  R? visitPostfixIncrement(PostfixIncrement node) => null;
-
-  @experimental
-  @override
-  R? visitPrefixDecrement(PrefixDecrement node) => null;
-
-  @override
-  R? visitPrefixedIdentifier(PrefixedIdentifier node) => null;
-
-  @experimental
-  @override
-  R? visitPrefixIncrement(PrefixIncrement node) => null;
-
   @override
   R? visitPrimaryConstructorBody(PrimaryConstructorBody node) => null;
 
@@ -4371,8 +4570,18 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitPrimaryConstructorName(PrimaryConstructorName node) => null;
 
+  @experimental
   @override
-  R? visitPropertyAccess(PropertyAccess node) => null;
+  R? visitReceiverIndexAssignmentTarget(ReceiverIndexAssignmentTarget node) =>
+      null;
+
+  @experimental
+  @override
+  R? visitReceiverIndexExpression(ReceiverIndexExpression node) => null;
+
+  @experimental
+  @override
+  R? visitReceiverMethodInvocation(ReceiverMethodInvocation node) => null;
 
   @experimental
   @override
@@ -4444,13 +4653,14 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
   R? visitShowCombinator(ShowCombinator node) => null;
 
   @override
-  R? visitSimpleIdentifier(SimpleIdentifier node) => null;
-
-  @override
   R? visitSimpleStringLiteral(SimpleStringLiteral node) => null;
 
   @override
   R? visitSpreadElement(SpreadElement node) => null;
+
+  @experimental
+  @override
+  R? visitStaticQualifier(StaticQualifier node) => null;
 
   @override
   R? visitStringInterpolation(StringInterpolation node) => null;
@@ -4459,10 +4669,11 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
   R? visitSuperConstructorInvocation(SuperConstructorInvocation node) => null;
 
   @override
-  R? visitSuperExpression(SuperExpression node) => null;
-
-  @override
   R? visitSuperFormalParameter(SuperFormalParameter node) => null;
+
+  @experimental
+  @override
+  R? visitSuperReference(SuperReference node) => null;
 
   @override
   R? visitSwitchCase(SwitchCase node) => null;
@@ -4519,9 +4730,18 @@ class SimpleAstVisitor2<R> implements AstVisitor2<R> {
 
   @experimental
   @override
+  R? visitUnqualifiedFunctionInvocation(UnqualifiedFunctionInvocation node) =>
+      null;
+
+  @experimental
+  @override
   R? visitUnqualifiedNameAssignmentTarget(
     UnqualifiedNameAssignmentTarget node,
   ) => null;
+
+  @experimental
+  @override
+  R? visitUnqualifiedNameExpression(UnqualifiedNameExpression node) => null;
 
   @override
   R? visitVariableDeclaration(VariableDeclaration node) => null;
@@ -5198,9 +5418,6 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
   R? visitAssignedVariablePattern(AssignedVariablePattern node) => _throw(node);
 
   @override
-  R? visitAssignmentExpression(AssignmentExpression node) => _throw(node);
-
-  @override
   R? visitAwaitExpression(AwaitExpression node) => _throw(node);
 
   @experimental
@@ -5226,6 +5443,10 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitBreakStatement(BreakStatement node) => _throw(node);
 
+  @experimental
+  @override
+  R? visitCallInvocation(CallInvocation node) => _throw(node);
+
   @override
   R? visitCascadeExpression(CascadeExpression node) => _throw(node);
 
@@ -5237,6 +5458,10 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
   @experimental
   @override
   R? visitCascadeIndexExpression(CascadeIndexExpression node) => _throw(node);
+
+  @experimental
+  @override
+  R? visitCascadeMethodInvocation(CascadeMethodInvocation node) => _throw(node);
 
   @experimental
   @override
@@ -5280,6 +5505,11 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
 
   @override
   R? visitCommentReference(CommentReference node) => _throw(node);
+
+  @experimental
+  @override
+  R? visitCommentReferenceComponent(CommentReferenceComponent node) =>
+      _throw(node);
 
   @override
   R? visitCompilationUnit(CompilationUnit node) => _throw(node);
@@ -5345,16 +5575,20 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitDoStatement(DoStatement node) => _throw(node);
 
+  @experimental
   @override
-  R? visitDotShorthandConstructorInvocation(
-    DotShorthandConstructorInvocation node,
+  R? visitDotShorthandConstructorInvocation2(
+    DotShorthandConstructorInvocation2 node,
   ) => _throw(node);
 
+  @experimental
   @override
-  R? visitDotShorthandInvocation(DotShorthandInvocation node) => _throw(node);
+  R? visitDotShorthandMethodInvocation(DotShorthandMethodInvocation node) =>
+      _throw(node);
 
+  @experimental
   @override
-  R? visitDotShorthandPropertyAccess(DotShorthandPropertyAccess node) =>
+  R? visitDotShorthandNameExpression(DotShorthandNameExpression node) =>
       _throw(node);
 
   @override
@@ -5402,8 +5636,9 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitExtensionOnClause(ExtensionOnClause node) => _throw(node);
 
+  @experimental
   @override
-  R? visitExtensionOverride(ExtensionOverride node) => _throw(node);
+  R? visitExtensionOverride2(ExtensionOverride2 node) => _throw(node);
 
   @override
   R? visitExtensionTypeDeclaration(ExtensionTypeDeclaration node) =>
@@ -5459,12 +5694,9 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitFunctionExpression(FunctionExpression node) => _throw(node);
 
+  @experimental
   @override
-  R? visitFunctionExpressionInvocation(FunctionExpressionInvocation node) =>
-      _throw(node);
-
-  @override
-  R? visitFunctionReference(FunctionReference node) => _throw(node);
+  R? visitFunctionInstantiation(FunctionInstantiation node) => _throw(node);
 
   @override
   R? visitFunctionTypeAlias(FunctionTypeAlias node) => _throw(node);
@@ -5507,25 +5739,41 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitImplementsClause(ImplementsClause node) => _throw(node);
 
+  @experimental
   @override
-  R? visitImplicitCallReference(ImplicitCallReference node) => _throw(node);
+  R? visitImplicitCallTearOff(ImplicitCallTearOff node) => _throw(node);
+
+  @experimental
+  @override
+  R? visitImplicitFunctionInstantiation(ImplicitFunctionInstantiation node) =>
+      _throw(node);
 
   @override
   R? visitImportDirective(ImportDirective node) => _throw(node);
+
+  @experimental
+  @override
+  R? visitImportPrefixedAssignmentTarget(ImportPrefixedAssignmentTarget node) =>
+      _throw(node);
+
+  @experimental
+  @override
+  R? visitImportPrefixedFunctionInvocation(
+    ImportPrefixedFunctionInvocation node,
+  ) => _throw(node);
+
+  @experimental
+  @override
+  R? visitImportPrefixedNameExpression(ImportPrefixedNameExpression node) =>
+      _throw(node);
 
   @override
   R? visitImportPrefixReference(ImportPrefixReference node) => _throw(node);
 
   @experimental
   @override
-  R? visitIndexAssignmentTarget(IndexAssignmentTarget node) => _throw(node);
-
-  @override
-  R? visitIndexExpression(IndexExpression node) => _throw(node);
-
-  @experimental
-  @override
-  R? visitIndexExpression2(IndexExpression2 node) => _throw(node);
+  R? visitIncrementOrDecrementExpression(IncrementOrDecrementExpression node) =>
+      _throw(node);
 
   @override
   R? visitIntegerLiteral(IntegerLiteral node) => _throw(node);
@@ -5541,6 +5789,27 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
   R? visitInvalidExpressionAssignmentTarget(
     InvalidExpressionAssignmentTarget node,
   ) => _throw(node);
+
+  @experimental
+  @override
+  R? visitInvalidExtensionOverrideAssignmentTarget(
+    InvalidExtensionOverrideAssignmentTarget node,
+  ) => _throw(node);
+
+  @experimental
+  @override
+  R? visitInvalidExtensionOverrideExpression(
+    InvalidExtensionOverrideExpression node,
+  ) => _throw(node);
+
+  @experimental
+  @override
+  R? visitInvalidSuperAssignmentTarget(InvalidSuperAssignmentTarget node) =>
+      _throw(node);
+
+  @experimental
+  @override
+  R? visitInvalidSuperExpression(InvalidSuperExpression node) => _throw(node);
 
   @override
   R? visitIsExpression(IsExpression node) => _throw(node);
@@ -5598,9 +5867,6 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
   R? visitMethodDeclaration2(MethodDeclaration2 node) => _throw(node);
 
   @override
-  R? visitMethodInvocation(MethodInvocation node) => _throw(node);
-
-  @override
   R? visitMixinDeclaration(MixinDeclaration node) => _throw(node);
 
   @override
@@ -5650,6 +5916,47 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitParenthesizedPattern(ParenthesizedPattern node) => _throw(node);
 
+  @experimental
+  @override
+  R? visitParsedCascadeName(ParsedCascadeName node) => _throw(node);
+
+  @experimental
+  @override
+  R? visitParsedDotShorthandExpression(ParsedDotShorthandExpression node) =>
+      _throw(node);
+
+  @experimental
+  @override
+  R? visitParsedDotShorthandName(ParsedDotShorthandName node) => _throw(node);
+
+  @experimental
+  @override
+  R? visitParsedNameAccess(ParsedNameAccess node) => _throw(node);
+
+  @experimental
+  @override
+  R? visitParsedNameAccessAssignmentTarget(
+    ParsedNameAccessAssignmentTarget node,
+  ) => _throw(node);
+
+  @experimental
+  @override
+  R? visitParsedTypeArguments(ParsedTypeArguments node) => _throw(node);
+
+  @experimental
+  @override
+  R? visitParsedUnqualifiedName(ParsedUnqualifiedName node) => _throw(node);
+
+  @experimental
+  @override
+  R? visitParsedUnqualifiedNameAssignmentTarget(
+    ParsedUnqualifiedNameAssignmentTarget node,
+  ) => _throw(node);
+
+  @experimental
+  @override
+  R? visitParsedValueArguments(ParsedValueArguments node) => _throw(node);
+
   @override
   R? visitPartDirective(PartDirective node) => _throw(node);
 
@@ -5674,25 +5981,6 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
     PatternVariableDeclarationStatement node,
   ) => _throw(node);
 
-  @experimental
-  @override
-  R? visitPostfixDecrement(PostfixDecrement node) => _throw(node);
-
-  @experimental
-  @override
-  R? visitPostfixIncrement(PostfixIncrement node) => _throw(node);
-
-  @experimental
-  @override
-  R? visitPrefixDecrement(PrefixDecrement node) => _throw(node);
-
-  @override
-  R? visitPrefixedIdentifier(PrefixedIdentifier node) => _throw(node);
-
-  @experimental
-  @override
-  R? visitPrefixIncrement(PrefixIncrement node) => _throw(node);
-
   @override
   R? visitPrimaryConstructorBody(PrimaryConstructorBody node) => _throw(node);
 
@@ -5703,8 +5991,19 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitPrimaryConstructorName(PrimaryConstructorName node) => _throw(node);
 
+  @experimental
   @override
-  R? visitPropertyAccess(PropertyAccess node) => _throw(node);
+  R? visitReceiverIndexAssignmentTarget(ReceiverIndexAssignmentTarget node) =>
+      _throw(node);
+
+  @experimental
+  @override
+  R? visitReceiverIndexExpression(ReceiverIndexExpression node) => _throw(node);
+
+  @experimental
+  @override
+  R? visitReceiverMethodInvocation(ReceiverMethodInvocation node) =>
+      _throw(node);
 
   @experimental
   @override
@@ -5777,13 +6076,14 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
   R? visitShowCombinator(ShowCombinator node) => _throw(node);
 
   @override
-  R? visitSimpleIdentifier(SimpleIdentifier node) => _throw(node);
-
-  @override
   R? visitSimpleStringLiteral(SimpleStringLiteral node) => _throw(node);
 
   @override
   R? visitSpreadElement(SpreadElement node) => _throw(node);
+
+  @experimental
+  @override
+  R? visitStaticQualifier(StaticQualifier node) => _throw(node);
 
   @override
   R? visitStringInterpolation(StringInterpolation node) => _throw(node);
@@ -5793,10 +6093,11 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
       _throw(node);
 
   @override
-  R? visitSuperExpression(SuperExpression node) => _throw(node);
-
-  @override
   R? visitSuperFormalParameter(SuperFormalParameter node) => _throw(node);
+
+  @experimental
+  @override
+  R? visitSuperReference(SuperReference node) => _throw(node);
 
   @override
   R? visitSwitchCase(SwitchCase node) => _throw(node);
@@ -5855,9 +6156,19 @@ class ThrowingAstVisitor2<R> implements AstVisitor2<R> {
 
   @experimental
   @override
+  R? visitUnqualifiedFunctionInvocation(UnqualifiedFunctionInvocation node) =>
+      _throw(node);
+
+  @experimental
+  @override
   R? visitUnqualifiedNameAssignmentTarget(
     UnqualifiedNameAssignmentTarget node,
   ) => _throw(node);
+
+  @experimental
+  @override
+  R? visitUnqualifiedNameExpression(UnqualifiedNameExpression node) =>
+      _throw(node);
 
   @override
   R? visitVariableDeclaration(VariableDeclaration node) => _throw(node);
@@ -7489,14 +7800,6 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
   }
 
   @override
-  T? visitAssignmentExpression(AssignmentExpression node) {
-    stopwatch.start();
-    T? result = _baseVisitor.visitAssignmentExpression(node);
-    stopwatch.stop();
-    return result;
-  }
-
-  @override
   T? visitAwaitExpression(AwaitExpression node) {
     stopwatch.start();
     T? result = _baseVisitor.visitAwaitExpression(node);
@@ -7561,6 +7864,15 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
     return result;
   }
 
+  @experimental
+  @override
+  T? visitCallInvocation(CallInvocation node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitCallInvocation(node);
+    stopwatch.stop();
+    return result;
+  }
+
   @override
   T? visitCascadeExpression(CascadeExpression node) {
     stopwatch.start();
@@ -7583,6 +7895,15 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
   T? visitCascadeIndexExpression(CascadeIndexExpression node) {
     stopwatch.start();
     T? result = _baseVisitor.visitCascadeIndexExpression(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitCascadeMethodInvocation(CascadeMethodInvocation node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitCascadeMethodInvocation(node);
     stopwatch.stop();
     return result;
   }
@@ -7685,6 +8006,15 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
   T? visitCommentReference(CommentReference node) {
     stopwatch.start();
     T? result = _baseVisitor.visitCommentReference(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitCommentReferenceComponent(CommentReferenceComponent node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitCommentReferenceComponent(node);
     stopwatch.stop();
     return result;
   }
@@ -7840,28 +8170,31 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
     return result;
   }
 
+  @experimental
   @override
-  T? visitDotShorthandConstructorInvocation(
-    DotShorthandConstructorInvocation node,
+  T? visitDotShorthandConstructorInvocation2(
+    DotShorthandConstructorInvocation2 node,
   ) {
     stopwatch.start();
-    T? result = _baseVisitor.visitDotShorthandConstructorInvocation(node);
+    T? result = _baseVisitor.visitDotShorthandConstructorInvocation2(node);
     stopwatch.stop();
     return result;
   }
 
+  @experimental
   @override
-  T? visitDotShorthandInvocation(DotShorthandInvocation node) {
+  T? visitDotShorthandMethodInvocation(DotShorthandMethodInvocation node) {
     stopwatch.start();
-    T? result = _baseVisitor.visitDotShorthandInvocation(node);
+    T? result = _baseVisitor.visitDotShorthandMethodInvocation(node);
     stopwatch.stop();
     return result;
   }
 
+  @experimental
   @override
-  T? visitDotShorthandPropertyAccess(DotShorthandPropertyAccess node) {
+  T? visitDotShorthandNameExpression(DotShorthandNameExpression node) {
     stopwatch.start();
-    T? result = _baseVisitor.visitDotShorthandPropertyAccess(node);
+    T? result = _baseVisitor.visitDotShorthandNameExpression(node);
     stopwatch.stop();
     return result;
   }
@@ -7986,10 +8319,11 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
     return result;
   }
 
+  @experimental
   @override
-  T? visitExtensionOverride(ExtensionOverride node) {
+  T? visitExtensionOverride2(ExtensionOverride2 node) {
     stopwatch.start();
-    T? result = _baseVisitor.visitExtensionOverride(node);
+    T? result = _baseVisitor.visitExtensionOverride2(node);
     stopwatch.stop();
     return result;
   }
@@ -8122,18 +8456,11 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
     return result;
   }
 
+  @experimental
   @override
-  T? visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
+  T? visitFunctionInstantiation(FunctionInstantiation node) {
     stopwatch.start();
-    T? result = _baseVisitor.visitFunctionExpressionInvocation(node);
-    stopwatch.stop();
-    return result;
-  }
-
-  @override
-  T? visitFunctionReference(FunctionReference node) {
-    stopwatch.start();
-    T? result = _baseVisitor.visitFunctionReference(node);
+    T? result = _baseVisitor.visitFunctionInstantiation(node);
     stopwatch.stop();
     return result;
   }
@@ -8239,10 +8566,20 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
     return result;
   }
 
+  @experimental
   @override
-  T? visitImplicitCallReference(ImplicitCallReference node) {
+  T? visitImplicitCallTearOff(ImplicitCallTearOff node) {
     stopwatch.start();
-    T? result = _baseVisitor.visitImplicitCallReference(node);
+    T? result = _baseVisitor.visitImplicitCallTearOff(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitImplicitFunctionInstantiation(ImplicitFunctionInstantiation node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitImplicitFunctionInstantiation(node);
     stopwatch.stop();
     return result;
   }
@@ -8251,6 +8588,35 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
   T? visitImportDirective(ImportDirective node) {
     stopwatch.start();
     T? result = _baseVisitor.visitImportDirective(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitImportPrefixedAssignmentTarget(ImportPrefixedAssignmentTarget node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitImportPrefixedAssignmentTarget(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitImportPrefixedFunctionInvocation(
+    ImportPrefixedFunctionInvocation node,
+  ) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitImportPrefixedFunctionInvocation(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitImportPrefixedNameExpression(ImportPrefixedNameExpression node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitImportPrefixedNameExpression(node);
     stopwatch.stop();
     return result;
   }
@@ -8265,26 +8631,9 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
 
   @experimental
   @override
-  T? visitIndexAssignmentTarget(IndexAssignmentTarget node) {
+  T? visitIncrementOrDecrementExpression(IncrementOrDecrementExpression node) {
     stopwatch.start();
-    T? result = _baseVisitor.visitIndexAssignmentTarget(node);
-    stopwatch.stop();
-    return result;
-  }
-
-  @override
-  T? visitIndexExpression(IndexExpression node) {
-    stopwatch.start();
-    T? result = _baseVisitor.visitIndexExpression(node);
-    stopwatch.stop();
-    return result;
-  }
-
-  @experimental
-  @override
-  T? visitIndexExpression2(IndexExpression2 node) {
-    stopwatch.start();
-    T? result = _baseVisitor.visitIndexExpression2(node);
+    T? result = _baseVisitor.visitIncrementOrDecrementExpression(node);
     stopwatch.stop();
     return result;
   }
@@ -8320,6 +8669,48 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
   ) {
     stopwatch.start();
     T? result = _baseVisitor.visitInvalidExpressionAssignmentTarget(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitInvalidExtensionOverrideAssignmentTarget(
+    InvalidExtensionOverrideAssignmentTarget node,
+  ) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitInvalidExtensionOverrideAssignmentTarget(
+      node,
+    );
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitInvalidExtensionOverrideExpression(
+    InvalidExtensionOverrideExpression node,
+  ) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitInvalidExtensionOverrideExpression(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitInvalidSuperAssignmentTarget(InvalidSuperAssignmentTarget node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitInvalidSuperAssignmentTarget(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitInvalidSuperExpression(InvalidSuperExpression node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitInvalidSuperExpression(node);
     stopwatch.stop();
     return result;
   }
@@ -8465,14 +8856,6 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
   }
 
   @override
-  T? visitMethodInvocation(MethodInvocation node) {
-    stopwatch.start();
-    T? result = _baseVisitor.visitMethodInvocation(node);
-    stopwatch.stop();
-    return result;
-  }
-
-  @override
   T? visitMixinDeclaration(MixinDeclaration node) {
     stopwatch.start();
     T? result = _baseVisitor.visitMixinDeclaration(node);
@@ -8602,6 +8985,91 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
     return result;
   }
 
+  @experimental
+  @override
+  T? visitParsedCascadeName(ParsedCascadeName node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitParsedCascadeName(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitParsedDotShorthandExpression(ParsedDotShorthandExpression node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitParsedDotShorthandExpression(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitParsedDotShorthandName(ParsedDotShorthandName node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitParsedDotShorthandName(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitParsedNameAccess(ParsedNameAccess node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitParsedNameAccess(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitParsedNameAccessAssignmentTarget(
+    ParsedNameAccessAssignmentTarget node,
+  ) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitParsedNameAccessAssignmentTarget(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitParsedTypeArguments(ParsedTypeArguments node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitParsedTypeArguments(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitParsedUnqualifiedName(ParsedUnqualifiedName node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitParsedUnqualifiedName(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitParsedUnqualifiedNameAssignmentTarget(
+    ParsedUnqualifiedNameAssignmentTarget node,
+  ) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitParsedUnqualifiedNameAssignmentTarget(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitParsedValueArguments(ParsedValueArguments node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitParsedValueArguments(node);
+    stopwatch.stop();
+    return result;
+  }
+
   @override
   T? visitPartDirective(PartDirective node) {
     stopwatch.start();
@@ -8660,50 +9128,6 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
     return result;
   }
 
-  @experimental
-  @override
-  T? visitPostfixDecrement(PostfixDecrement node) {
-    stopwatch.start();
-    T? result = _baseVisitor.visitPostfixDecrement(node);
-    stopwatch.stop();
-    return result;
-  }
-
-  @experimental
-  @override
-  T? visitPostfixIncrement(PostfixIncrement node) {
-    stopwatch.start();
-    T? result = _baseVisitor.visitPostfixIncrement(node);
-    stopwatch.stop();
-    return result;
-  }
-
-  @experimental
-  @override
-  T? visitPrefixDecrement(PrefixDecrement node) {
-    stopwatch.start();
-    T? result = _baseVisitor.visitPrefixDecrement(node);
-    stopwatch.stop();
-    return result;
-  }
-
-  @override
-  T? visitPrefixedIdentifier(PrefixedIdentifier node) {
-    stopwatch.start();
-    T? result = _baseVisitor.visitPrefixedIdentifier(node);
-    stopwatch.stop();
-    return result;
-  }
-
-  @experimental
-  @override
-  T? visitPrefixIncrement(PrefixIncrement node) {
-    stopwatch.start();
-    T? result = _baseVisitor.visitPrefixIncrement(node);
-    stopwatch.stop();
-    return result;
-  }
-
   @override
   T? visitPrimaryConstructorBody(PrimaryConstructorBody node) {
     stopwatch.start();
@@ -8728,10 +9152,29 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
     return result;
   }
 
+  @experimental
   @override
-  T? visitPropertyAccess(PropertyAccess node) {
+  T? visitReceiverIndexAssignmentTarget(ReceiverIndexAssignmentTarget node) {
     stopwatch.start();
-    T? result = _baseVisitor.visitPropertyAccess(node);
+    T? result = _baseVisitor.visitReceiverIndexAssignmentTarget(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitReceiverIndexExpression(ReceiverIndexExpression node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitReceiverIndexExpression(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitReceiverMethodInvocation(ReceiverMethodInvocation node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitReceiverMethodInvocation(node);
     stopwatch.stop();
     return result;
   }
@@ -8900,14 +9343,6 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
   }
 
   @override
-  T? visitSimpleIdentifier(SimpleIdentifier node) {
-    stopwatch.start();
-    T? result = _baseVisitor.visitSimpleIdentifier(node);
-    stopwatch.stop();
-    return result;
-  }
-
-  @override
   T? visitSimpleStringLiteral(SimpleStringLiteral node) {
     stopwatch.start();
     T? result = _baseVisitor.visitSimpleStringLiteral(node);
@@ -8919,6 +9354,15 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
   T? visitSpreadElement(SpreadElement node) {
     stopwatch.start();
     T? result = _baseVisitor.visitSpreadElement(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitStaticQualifier(StaticQualifier node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitStaticQualifier(node);
     stopwatch.stop();
     return result;
   }
@@ -8940,17 +9384,18 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
   }
 
   @override
-  T? visitSuperExpression(SuperExpression node) {
+  T? visitSuperFormalParameter(SuperFormalParameter node) {
     stopwatch.start();
-    T? result = _baseVisitor.visitSuperExpression(node);
+    T? result = _baseVisitor.visitSuperFormalParameter(node);
     stopwatch.stop();
     return result;
   }
 
+  @experimental
   @override
-  T? visitSuperFormalParameter(SuperFormalParameter node) {
+  T? visitSuperReference(SuperReference node) {
     stopwatch.start();
-    T? result = _baseVisitor.visitSuperFormalParameter(node);
+    T? result = _baseVisitor.visitSuperReference(node);
     stopwatch.stop();
     return result;
   }
@@ -9095,11 +9540,29 @@ class TimedAstVisitor2<T> implements AstVisitor2<T> {
 
   @experimental
   @override
+  T? visitUnqualifiedFunctionInvocation(UnqualifiedFunctionInvocation node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitUnqualifiedFunctionInvocation(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
   T? visitUnqualifiedNameAssignmentTarget(
     UnqualifiedNameAssignmentTarget node,
   ) {
     stopwatch.start();
     T? result = _baseVisitor.visitUnqualifiedNameAssignmentTarget(node);
+    stopwatch.stop();
+    return result;
+  }
+
+  @experimental
+  @override
+  T? visitUnqualifiedNameExpression(UnqualifiedNameExpression node) {
+    stopwatch.start();
+    T? result = _baseVisitor.visitUnqualifiedNameExpression(node);
     stopwatch.stop();
     return result;
   }
@@ -9842,9 +10305,6 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
       visitNode(node);
 
   @override
-  R? visitAssignmentExpression(AssignmentExpression node) => visitNode(node);
-
-  @override
   R? visitAwaitExpression(AwaitExpression node) => visitNode(node);
 
   @experimental
@@ -9870,6 +10330,10 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitBreakStatement(BreakStatement node) => visitNode(node);
 
+  @experimental
+  @override
+  R? visitCallInvocation(CallInvocation node) => visitNode(node);
+
   @override
   R? visitCascadeExpression(CascadeExpression node) => visitNode(node);
 
@@ -9881,6 +10345,11 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
   @experimental
   @override
   R? visitCascadeIndexExpression(CascadeIndexExpression node) =>
+      visitNode(node);
+
+  @experimental
+  @override
+  R? visitCascadeMethodInvocation(CascadeMethodInvocation node) =>
       visitNode(node);
 
   @experimental
@@ -9925,6 +10394,11 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
 
   @override
   R? visitCommentReference(CommentReference node) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitCommentReferenceComponent(CommentReferenceComponent node) =>
+      visitNode(node);
 
   @override
   R? visitCompilationUnit(CompilationUnit node) => visitNode(node);
@@ -9992,17 +10466,20 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitDoStatement(DoStatement node) => visitNode(node);
 
+  @experimental
   @override
-  R? visitDotShorthandConstructorInvocation(
-    DotShorthandConstructorInvocation node,
+  R? visitDotShorthandConstructorInvocation2(
+    DotShorthandConstructorInvocation2 node,
   ) => visitNode(node);
 
+  @experimental
   @override
-  R? visitDotShorthandInvocation(DotShorthandInvocation node) =>
+  R? visitDotShorthandMethodInvocation(DotShorthandMethodInvocation node) =>
       visitNode(node);
 
+  @experimental
   @override
-  R? visitDotShorthandPropertyAccess(DotShorthandPropertyAccess node) =>
+  R? visitDotShorthandNameExpression(DotShorthandNameExpression node) =>
       visitNode(node);
 
   @override
@@ -10052,8 +10529,9 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitExtensionOnClause(ExtensionOnClause node) => visitNode(node);
 
+  @experimental
   @override
-  R? visitExtensionOverride(ExtensionOverride node) => visitNode(node);
+  R? visitExtensionOverride2(ExtensionOverride2 node) => visitNode(node);
 
   @override
   R? visitExtensionTypeDeclaration(ExtensionTypeDeclaration node) =>
@@ -10111,12 +10589,9 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitFunctionExpression(FunctionExpression node) => visitNode(node);
 
+  @experimental
   @override
-  R? visitFunctionExpressionInvocation(FunctionExpressionInvocation node) =>
-      visitNode(node);
-
-  @override
-  R? visitFunctionReference(FunctionReference node) => visitNode(node);
+  R? visitFunctionInstantiation(FunctionInstantiation node) => visitNode(node);
 
   @override
   R? visitFunctionTypeAlias(FunctionTypeAlias node) => visitNode(node);
@@ -10159,25 +10634,41 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitImplementsClause(ImplementsClause node) => visitNode(node);
 
+  @experimental
   @override
-  R? visitImplicitCallReference(ImplicitCallReference node) => visitNode(node);
+  R? visitImplicitCallTearOff(ImplicitCallTearOff node) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitImplicitFunctionInstantiation(ImplicitFunctionInstantiation node) =>
+      visitNode(node);
 
   @override
   R? visitImportDirective(ImportDirective node) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitImportPrefixedAssignmentTarget(ImportPrefixedAssignmentTarget node) =>
+      visitNode(node);
+
+  @experimental
+  @override
+  R? visitImportPrefixedFunctionInvocation(
+    ImportPrefixedFunctionInvocation node,
+  ) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitImportPrefixedNameExpression(ImportPrefixedNameExpression node) =>
+      visitNode(node);
 
   @override
   R? visitImportPrefixReference(ImportPrefixReference node) => visitNode(node);
 
   @experimental
   @override
-  R? visitIndexAssignmentTarget(IndexAssignmentTarget node) => visitNode(node);
-
-  @override
-  R? visitIndexExpression(IndexExpression node) => visitNode(node);
-
-  @experimental
-  @override
-  R? visitIndexExpression2(IndexExpression2 node) => visitNode(node);
+  R? visitIncrementOrDecrementExpression(IncrementOrDecrementExpression node) =>
+      visitNode(node);
 
   @override
   R? visitIntegerLiteral(IntegerLiteral node) => visitNode(node);
@@ -10194,6 +10685,28 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
   R? visitInvalidExpressionAssignmentTarget(
     InvalidExpressionAssignmentTarget node,
   ) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitInvalidExtensionOverrideAssignmentTarget(
+    InvalidExtensionOverrideAssignmentTarget node,
+  ) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitInvalidExtensionOverrideExpression(
+    InvalidExtensionOverrideExpression node,
+  ) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitInvalidSuperAssignmentTarget(InvalidSuperAssignmentTarget node) =>
+      visitNode(node);
+
+  @experimental
+  @override
+  R? visitInvalidSuperExpression(InvalidSuperExpression node) =>
+      visitNode(node);
 
   @override
   R? visitIsExpression(IsExpression node) => visitNode(node);
@@ -10249,9 +10762,6 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
   @experimental
   @override
   R? visitMethodDeclaration2(MethodDeclaration2 node) => visitNode(node);
-
-  @override
-  R? visitMethodInvocation(MethodInvocation node) => visitNode(node);
 
   @override
   R? visitMixinDeclaration(MixinDeclaration node) => visitNode(node);
@@ -10311,6 +10821,48 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
   @override
   R? visitParenthesizedPattern(ParenthesizedPattern node) => visitNode(node);
 
+  @experimental
+  @override
+  R? visitParsedCascadeName(ParsedCascadeName node) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitParsedDotShorthandExpression(ParsedDotShorthandExpression node) =>
+      visitNode(node);
+
+  @experimental
+  @override
+  R? visitParsedDotShorthandName(ParsedDotShorthandName node) =>
+      visitNode(node);
+
+  @experimental
+  @override
+  R? visitParsedNameAccess(ParsedNameAccess node) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitParsedNameAccessAssignmentTarget(
+    ParsedNameAccessAssignmentTarget node,
+  ) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitParsedTypeArguments(ParsedTypeArguments node) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitParsedUnqualifiedName(ParsedUnqualifiedName node) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitParsedUnqualifiedNameAssignmentTarget(
+    ParsedUnqualifiedNameAssignmentTarget node,
+  ) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitParsedValueArguments(ParsedValueArguments node) => visitNode(node);
+
   @override
   R? visitPartDirective(PartDirective node) => visitNode(node);
 
@@ -10335,25 +10887,6 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
     PatternVariableDeclarationStatement node,
   ) => visitNode(node);
 
-  @experimental
-  @override
-  R? visitPostfixDecrement(PostfixDecrement node) => visitNode(node);
-
-  @experimental
-  @override
-  R? visitPostfixIncrement(PostfixIncrement node) => visitNode(node);
-
-  @experimental
-  @override
-  R? visitPrefixDecrement(PrefixDecrement node) => visitNode(node);
-
-  @override
-  R? visitPrefixedIdentifier(PrefixedIdentifier node) => visitNode(node);
-
-  @experimental
-  @override
-  R? visitPrefixIncrement(PrefixIncrement node) => visitNode(node);
-
   @override
   R? visitPrimaryConstructorBody(PrimaryConstructorBody node) =>
       visitNode(node);
@@ -10366,8 +10899,20 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
   R? visitPrimaryConstructorName(PrimaryConstructorName node) =>
       visitNode(node);
 
+  @experimental
   @override
-  R? visitPropertyAccess(PropertyAccess node) => visitNode(node);
+  R? visitReceiverIndexAssignmentTarget(ReceiverIndexAssignmentTarget node) =>
+      visitNode(node);
+
+  @experimental
+  @override
+  R? visitReceiverIndexExpression(ReceiverIndexExpression node) =>
+      visitNode(node);
+
+  @experimental
+  @override
+  R? visitReceiverMethodInvocation(ReceiverMethodInvocation node) =>
+      visitNode(node);
 
   @experimental
   @override
@@ -10442,13 +10987,14 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
   R? visitShowCombinator(ShowCombinator node) => visitNode(node);
 
   @override
-  R? visitSimpleIdentifier(SimpleIdentifier node) => visitNode(node);
-
-  @override
   R? visitSimpleStringLiteral(SimpleStringLiteral node) => visitNode(node);
 
   @override
   R? visitSpreadElement(SpreadElement node) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitStaticQualifier(StaticQualifier node) => visitNode(node);
 
   @override
   R? visitStringInterpolation(StringInterpolation node) => visitNode(node);
@@ -10458,10 +11004,11 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
       visitNode(node);
 
   @override
-  R? visitSuperExpression(SuperExpression node) => visitNode(node);
-
-  @override
   R? visitSuperFormalParameter(SuperFormalParameter node) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitSuperReference(SuperReference node) => visitNode(node);
 
   @override
   R? visitSwitchCase(SwitchCase node) => visitNode(node);
@@ -10521,9 +11068,19 @@ class UnifyingAstVisitor2<R> implements AstVisitor2<R> {
 
   @experimental
   @override
+  R? visitUnqualifiedFunctionInvocation(UnqualifiedFunctionInvocation node) =>
+      visitNode(node);
+
+  @experimental
+  @override
   R? visitUnqualifiedNameAssignmentTarget(
     UnqualifiedNameAssignmentTarget node,
   ) => visitNode(node);
+
+  @experimental
+  @override
+  R? visitUnqualifiedNameExpression(UnqualifiedNameExpression node) =>
+      visitNode(node);
 
   @override
   R? visitVariableDeclaration(VariableDeclaration node) => visitNode(node);

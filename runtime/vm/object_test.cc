@@ -3033,6 +3033,21 @@ static FunctionPtr GetDummyTarget(const char* name) {
                        TokenPosition::kMinSource);
 }
 
+ISOLATE_UNIT_TEST_CASE(LibraryHasLocalObject) {
+  const auto& url = String::Handle(String::New("local-dictionary"));
+  const auto& lib = Library::Handle(Library::New(url));
+  const auto& function = Function::Handle(GetDummyTarget("_patch@123"));
+  const auto& name = String::Handle(function.name());
+  EXPECT(!lib.HasLocalObject(name));
+  lib.AddObject(function, name);
+  EXPECT(lib.HasLocalObject(name));
+  EXPECT(!lib.HasLocalObject(String::Handle(String::New("_patch@456"))));
+  const auto& field = Field::Handle(CreateTestField("existingField"));
+  const auto& field_name = String::Handle(field.name());
+  lib.AddObject(field, field_name);
+  EXPECT(lib.HasLocalObject(field_name));
+}
+
 ISOLATE_UNIT_TEST_CASE(ICData) {
   Function& function = Function::Handle(GetDummyTarget("Bern"));
   const intptr_t id = 12;

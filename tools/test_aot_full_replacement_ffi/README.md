@@ -34,10 +34,20 @@ metadata carrier, resolver/asset/process/dynamic-lookup routes and error retry
 without native invocation. U executes scalar/bool/pointer/ABI-specific/Handle,
 leaf borrowed memory, HFA/indirect/nested/packed/Union and compound VarArgs calls.
 It creates Pointer.fromFunction, static and capturing isolateLocal, aggregate
-isolateLocal, queued scalar/compound listener and capturing group-bound
-callbacks; it exercises exception fallback, GC, self-close, concurrent foreign
-threads, post-group owner re-entry, and a pool spanning multiple signed alias
-pages. Metadata must point at the released static interpreter callback entry.
+isolateLocal and queued scalar and compound listener callbacks. It exercises
+exception fallback, GC, self-close, concurrent foreign threads, owner re-entry
+and a pool spanning multiple signed alias pages. Metadata must point at the
+released static interpreter callback entry.
+
+Dart stable excludes group-bound callbacks because they require
+`--experimental-shared-data`. On Dart dev or main, pass
+`--experimental-group-callbacks` to this driver and
+`test_aot_product_ffi_callbacks.py` to include those callbacks. For an Intel
+transfer, supply the same option to both `--prepare-only` and `--run-prepared`.
+The callback suite has eight cases by default. The opt-in adds twelve cases,
+including eight isolated transition checks. The full-replacement suite runs
+66 cases in either mode and records group callback coverage separately.
+
 Cleanup has an independent embedder oracle: immediately after a separately
 invoked self-close, its metadata must be dead and registration counts unchanged.
 After the native workers join and queued deliveries complete, every closeable

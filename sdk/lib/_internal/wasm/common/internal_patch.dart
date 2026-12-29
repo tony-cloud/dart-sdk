@@ -7,10 +7,6 @@ import 'dart:_wasm';
 part "class_id.dart";
 part "symbol_patch.dart";
 
-// Compilation to Wasm is always fully null safe.
-@patch
-bool typeAcceptsNull<T>() => null is T;
-
 const bool has63BitSmis = false;
 
 class Lists {
@@ -168,14 +164,6 @@ external void pushWasmArray<T>(
 /// slot in the array, which may cause memory leaks. Callers should manually
 /// clear non-nullable reference element slots in the array when popping.
 external T popWasmArray<T>(WasmArray<T> array, int length);
-
-@patch
-@pragma("vm:entry-point")
-abstract interface class IsolateGroup {
-  @patch
-  static Object? _runSync(Object computation) =>
-      throw UnsupportedError("_runSync");
-}
 
 final List<Object> _toStringVisiting = [];
 @patch

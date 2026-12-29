@@ -523,8 +523,6 @@ abstract class RuleVisitorRegistry2 {
     AstVisitor2 visitor,
   );
 
-  void addAssignmentExpression(AbstractAnalysisRule rule, AstVisitor2 visitor);
-
   void addAwaitExpression(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
   @experimental
@@ -545,6 +543,9 @@ abstract class RuleVisitorRegistry2 {
 
   void addBreakStatement(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
+  @experimental
+  void addCallInvocation(AbstractAnalysisRule rule, AstVisitor2 visitor);
+
   void addCascadeExpression(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
   @experimental
@@ -555,6 +556,12 @@ abstract class RuleVisitorRegistry2 {
 
   @experimental
   void addCascadeIndexExpression(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
+  void addCascadeMethodInvocation(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
   );
@@ -592,6 +599,12 @@ abstract class RuleVisitorRegistry2 {
   void addComment(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
   void addCommentReference(AbstractAnalysisRule rule, AstVisitor2 visitor);
+
+  @experimental
+  void addCommentReferenceComponent(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
 
   void addCompilationUnit(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
@@ -651,17 +664,20 @@ abstract class RuleVisitorRegistry2 {
 
   void addDoStatement(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
-  void addDotShorthandConstructorInvocation(
+  @experimental
+  void addDotShorthandConstructorInvocation2(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
   );
 
-  void addDotShorthandInvocation(
+  @experimental
+  void addDotShorthandMethodInvocation(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
   );
 
-  void addDotShorthandPropertyAccess(
+  @experimental
+  void addDotShorthandNameExpression(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
   );
@@ -702,7 +718,8 @@ abstract class RuleVisitorRegistry2 {
 
   void addExtensionOnClause(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
-  void addExtensionOverride(AbstractAnalysisRule rule, AstVisitor2 visitor);
+  @experimental
+  void addExtensionOverride2(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
   void addExtensionTypeDeclaration(
     AbstractAnalysisRule rule,
@@ -760,12 +777,8 @@ abstract class RuleVisitorRegistry2 {
 
   void addFunctionExpression(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
-  void addFunctionExpressionInvocation(
-    AbstractAnalysisRule rule,
-    AstVisitor2 visitor,
-  );
-
-  void addFunctionReference(AbstractAnalysisRule rule, AstVisitor2 visitor);
+  @experimental
+  void addFunctionInstantiation(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
   void addFunctionTypeAlias(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
@@ -797,19 +810,42 @@ abstract class RuleVisitorRegistry2 {
 
   void addImplementsClause(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
-  void addImplicitCallReference(AbstractAnalysisRule rule, AstVisitor2 visitor);
+  @experimental
+  void addImplicitCallTearOff(AbstractAnalysisRule rule, AstVisitor2 visitor);
+
+  @experimental
+  void addImplicitFunctionInstantiation(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
 
   void addImportDirective(AbstractAnalysisRule rule, AstVisitor2 visitor);
+
+  @experimental
+  void addImportPrefixedAssignmentTarget(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
+  void addImportPrefixedFunctionInvocation(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
+  void addImportPrefixedNameExpression(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
 
   void addImportPrefixReference(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
   @experimental
-  void addIndexAssignmentTarget(AbstractAnalysisRule rule, AstVisitor2 visitor);
-
-  void addIndexExpression(AbstractAnalysisRule rule, AstVisitor2 visitor);
-
-  @experimental
-  void addIndexExpression2(AbstractAnalysisRule rule, AstVisitor2 visitor);
+  void addIncrementOrDecrementExpression(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
 
   void addIntegerLiteral(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
@@ -822,6 +858,30 @@ abstract class RuleVisitorRegistry2 {
 
   @experimental
   void addInvalidExpressionAssignmentTarget(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
+  void addInvalidExtensionOverrideAssignmentTarget(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
+  void addInvalidExtensionOverrideExpression(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
+  void addInvalidSuperAssignmentTarget(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
+  void addInvalidSuperExpression(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
   );
@@ -863,8 +923,6 @@ abstract class RuleVisitorRegistry2 {
 
   @experimental
   void addMethodDeclaration2(AbstractAnalysisRule rule, AstVisitor2 visitor);
-
-  void addMethodInvocation(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
   void addMixinDeclaration(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
@@ -909,6 +967,45 @@ abstract class RuleVisitorRegistry2 {
 
   void addParenthesizedPattern(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
+  @experimental
+  void addParsedCascadeName(AbstractAnalysisRule rule, AstVisitor2 visitor);
+
+  @experimental
+  void addParsedDotShorthandExpression(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
+  void addParsedDotShorthandName(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
+  void addParsedNameAccess(AbstractAnalysisRule rule, AstVisitor2 visitor);
+
+  @experimental
+  void addParsedNameAccessAssignmentTarget(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
+  void addParsedTypeArguments(AbstractAnalysisRule rule, AstVisitor2 visitor);
+
+  @experimental
+  void addParsedUnqualifiedName(AbstractAnalysisRule rule, AstVisitor2 visitor);
+
+  @experimental
+  void addParsedUnqualifiedNameAssignmentTarget(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
+  void addParsedValueArguments(AbstractAnalysisRule rule, AstVisitor2 visitor);
+
   void addPartDirective(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
   void addPartOfDirective(AbstractAnalysisRule rule, AstVisitor2 visitor);
@@ -929,20 +1026,6 @@ abstract class RuleVisitorRegistry2 {
     AstVisitor2 visitor,
   );
 
-  @experimental
-  void addPostfixDecrement(AbstractAnalysisRule rule, AstVisitor2 visitor);
-
-  @experimental
-  void addPostfixIncrement(AbstractAnalysisRule rule, AstVisitor2 visitor);
-
-  @experimental
-  void addPrefixDecrement(AbstractAnalysisRule rule, AstVisitor2 visitor);
-
-  void addPrefixedIdentifier(AbstractAnalysisRule rule, AstVisitor2 visitor);
-
-  @experimental
-  void addPrefixIncrement(AbstractAnalysisRule rule, AstVisitor2 visitor);
-
   void addPrimaryConstructorBody(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
@@ -958,7 +1041,23 @@ abstract class RuleVisitorRegistry2 {
     AstVisitor2 visitor,
   );
 
-  void addPropertyAccess(AbstractAnalysisRule rule, AstVisitor2 visitor);
+  @experimental
+  void addReceiverIndexAssignmentTarget(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
+  void addReceiverIndexExpression(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
+  void addReceiverMethodInvocation(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
 
   @experimental
   void addReceiverPropertyAssignmentTarget(
@@ -1025,11 +1124,12 @@ abstract class RuleVisitorRegistry2 {
 
   void addShowCombinator(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
-  void addSimpleIdentifier(AbstractAnalysisRule rule, AstVisitor2 visitor);
-
   void addSimpleStringLiteral(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
   void addSpreadElement(AbstractAnalysisRule rule, AstVisitor2 visitor);
+
+  @experimental
+  void addStaticQualifier(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
   void addStringInterpolation(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
@@ -1038,9 +1138,10 @@ abstract class RuleVisitorRegistry2 {
     AstVisitor2 visitor,
   );
 
-  void addSuperExpression(AbstractAnalysisRule rule, AstVisitor2 visitor);
-
   void addSuperFormalParameter(AbstractAnalysisRule rule, AstVisitor2 visitor);
+
+  @experimental
+  void addSuperReference(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
   void addSwitchCase(AbstractAnalysisRule rule, AstVisitor2 visitor);
 
@@ -1088,7 +1189,19 @@ abstract class RuleVisitorRegistry2 {
   );
 
   @experimental
+  void addUnqualifiedFunctionInvocation(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
   void addUnqualifiedNameAssignmentTarget(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  );
+
+  @experimental
+  void addUnqualifiedNameExpression(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
   );

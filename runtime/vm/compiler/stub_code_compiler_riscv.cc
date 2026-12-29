@@ -221,7 +221,7 @@ void StubCodeCompiler::GenerateEnterSafepointStub() {
 
   __ ReserveAlignedFrameSpace(0);
 
-  __ lx(TMP, Address(THR, kEnterSafepointRuntimeEntry.OffsetFromThread()));
+  __ LoadFromOffset(TMP, THR, kEnterSafepointRuntimeEntry.OffsetFromThread());
   __ Comment("Leaf runtime call: %s", kEnterSafepointRuntimeEntry.name());
   __ jalr(TMP);
 
@@ -241,7 +241,7 @@ void StubCodeCompiler::GenerateExitSafepointStub() {
 
   __ VerifyNotInGenerated(TMP);
 
-  __ lx(TMP, Address(THR, kExitSafepointRuntimeEntry.OffsetFromThread()));
+  __ LoadFromOffset(TMP, THR, kExitSafepointRuntimeEntry.OffsetFromThread());
   __ Comment("Leaf runtime call: %s", kExitSafepointRuntimeEntry.name());
   __ jalr(TMP);
 
@@ -371,7 +371,7 @@ void StubCodeCompiler::GenerateFfiCallbackTrampolineStub() {
   // code size on this shared stub.
   {
     __ PushRegistersAligned(kArgumentRegisterSet,
-                            (aligned_stack_frame_size - 1) * target::kWordSize);
+                            target::CallbackMetadata::InstanceSize());
     __ mv(A0, T1);
     __ mv(A1, SP);
 
@@ -387,10 +387,11 @@ void StubCodeCompiler::GenerateFfiCallbackTrampolineStub() {
     __ lx(S6, Address(SP, 4 * target::kWordSize));  // caller_vm_tag
 
     __ PopRegistersAligned(kArgumentRegisterSet,
-                           (aligned_stack_frame_size - 1) * target::kWordSize);
+                           target::CallbackMetadata::InstanceSize());
   }
 
   Label tail;
+  ASSERT_EQUAL(target::CallbackMetadata::kCall, 0);
   __ bnez(T3, &tail, Assembler::kNearJump);
 
   {
@@ -451,6 +452,10 @@ void StubCodeCompiler::GenerateFfiCallbackTrampolineStub() {
   }
 #endif
 #endif
+}
+
+void StubCodeCompiler::GenerateInterpretedFfiCallbackTrampolineStub() {
+  __ Breakpoint();  // currently only used in ARM64 runtimes.
 }
 
 void StubCodeCompiler::GenerateDispatchTableNullErrorStub() {

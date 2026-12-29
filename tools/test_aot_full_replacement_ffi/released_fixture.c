@@ -76,7 +76,7 @@ void FullPostRecord(PayloadListener callback) {
 typedef struct { Scalar callback; Listener listener; int index; int64_t result; } Work;
 static void* Worker(void* data) {
   Work* w = data;
-  w->result = w->callback(10 + w->index, 5);
+  if (w->callback != NULL) w->result = w->callback(10 + w->index, 5);
   w->listener(100 + w->index);
   return NULL;
 }

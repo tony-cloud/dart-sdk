@@ -106,7 +106,7 @@ _InterpreterFfiCallbackEntry:
 .type InterpreterFfiCallbackEntry, %function
 InterpreterFfiCallbackEntry:
 #endif
-  // The released shared callback stub has already preserved its six-word
+  // The released shared callback stub has already preserved its eight-word
   // frame, obtained THR in x26, and transitioned the thread to VM state.
   stp fp, lr, [sp, #-16]!
   mov fp, sp
@@ -122,8 +122,8 @@ InterpreterFfiCallbackEntry:
   stp d2, d3, [sp, #88]
   stp d4, d5, [sp, #104]
   stp d6, d7, [sp, #120]
-  // FP is entry SP - 16; original arguments begin at entry SP + 48.
-  add x0, fp, #64
+  // FP is entry SP - 16; original arguments begin at entry SP + 64.
+  add x0, fp, #80
   str x0, [sp, #136]
 
   mov x0, x26  // Thread*, installed by the shared callback stub.
@@ -220,11 +220,11 @@ LOCAL_SYMBOL(start_before_padding):
   brk 0 // ubsan padding
 LOCAL_SYMBOL(start):
 #if defined(__Fuchsia__)
-  .rept 476 // FfiCallbackMetadata::NumCallbackTrampolinesPerPage()
+  .rept 473 // FfiCallbackMetadata::NumCallbackTrampolinesPerPage()
 #elif defined(__APPLE__)
-  .rept 2012 // FfiCallbackMetadata::NumCallbackTrampolinesPerPage()
+  .rept 2009 // FfiCallbackMetadata::NumCallbackTrampolinesPerPage()
 #else
-  .rept 8156 // FfiCallbackMetadata::NumCallbackTrampolinesPerPage()
+  .rept 8153 // FfiCallbackMetadata::NumCallbackTrampolinesPerPage()
 #endif
   adr x9, 0
   b LOCAL_SYMBOL(body)

@@ -19,6 +19,335 @@ main() {
 
 @reflectiveTest
 class AssignmentExpressionResolutionTest extends PubPackageResolutionTest {
+  test_callInvocation_compound_invalidTarget() async {
+    var result = await resolveTestCodeWithDiagnostics(r'''
+int g() => 0;
+void f() {
+  g() += 1;
+//^^^
+// [diag.missingAssignableSelector] Missing selector such as '.identifier' or '[0]'.
+// [diag.illegalAssignmentToNonAssignable] Illegal assignment to non-assignable expression.
+}
+''');
+    assertResolvedNodeText(result.findNode.singleCompoundAssignment, r'''
+CompoundAssignment
+  target: InvalidExpressionAssignmentTarget
+    expression: UnqualifiedFunctionInvocation
+      name: g
+      argumentList: ArgumentList
+        leftParenthesis: (
+        rightParenthesis: )
+      resolution: ExecutableInvocationResolution
+        element: <testLibrary>::@function::g
+        invokeType: int Function()
+        type: int
+      staticType: int
+    read: InvalidReadResolution
+    write: InvalidWriteResolution
+  operator: +=
+  value: IntegerLiteral
+    literal: 1
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: MethodInvocation
+    methodName: SimpleIdentifier
+      token: g
+      element: <testLibrary>::@function::g
+      staticType: int Function()
+    argumentList: ArgumentList
+      leftParenthesis: (
+      rightParenthesis: )
+    staticInvokeType: int Function()
+    staticType: int
+  operator: +=
+  rightHandSide: IntegerLiteral
+    literal: 1
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  readElement: <null>
+  readType: InvalidType
+  writeElement: <null>
+  writeType: InvalidType
+  element: dart:core::@class::num::@method::+
+  staticType: int
+''');
+  }
+
+  test_chain_importPrefix_setterOnly() async {
+    newFile('$testPackageLibPath/a.dart', '''
+set value(int value) {}
+''');
+    var result = await resolveTestCodeWithDiagnostics('''
+import 'a.dart' as p;
+void f() {
+  p.value = 1;
+}
+''');
+    assertResolvedNodeText(result.findNode.singleDirectAssignment, r'''
+DirectAssignment
+  target: ImportPrefixedAssignmentTarget
+    importPrefix: ImportPrefixReference
+      name: p
+      period: .
+      element: <testLibraryFragment>::@prefix::p
+    name: value
+    read: <null>
+    write: SetterInvocationResolution
+      element: package:test/a.dart::@setter::value
+      acceptedType: int
+  operator: =
+  value: IntegerLiteral
+    literal: 1
+    correspondingParameter: package:test/a.dart::@setter::value::@formalParameter::value
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PrefixedIdentifier
+    prefix: SimpleIdentifier
+      token: p
+      element: <testLibraryFragment>::@prefix::p
+      staticType: null
+    period: .
+    identifier: SimpleIdentifier
+      token: value
+      element: <null>
+      staticType: null
+    element: <null>
+    staticType: null
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 1
+    correspondingParameter: package:test/a.dart::@setter::value::@formalParameter::value
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: package:test/a.dart::@setter::value
+  writeType: int
+  element: <null>
+  staticType: int
+''');
+  }
+
+  test_chain_staticQualifier_importPrefix_setterOnly() async {
+    newFile('$testPackageLibPath/a.dart', '''
+class C {
+  static set value(int value) {}
+}
+''');
+    var result = await resolveTestCodeWithDiagnostics('''
+import 'a.dart' as p;
+void f() {
+  p.C.value = 1;
+}
+''');
+    assertResolvedNodeText(result.findNode.singleDirectAssignment, r'''
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: StaticQualifier
+      importPrefix: ImportPrefixReference
+        name: p
+        period: .
+        element: <testLibraryFragment>::@prefix::p
+      name: C
+      element: package:test/a.dart::@class::C
+    operator: .
+    name: value
+    read: <null>
+    write: SetterInvocationResolution
+      element: package:test/a.dart::@class::C::@setter::value
+      acceptedType: int
+  operator: =
+  value: IntegerLiteral
+    literal: 1
+    correspondingParameter: package:test/a.dart::@class::C::@setter::value::@formalParameter::value
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: PrefixedIdentifier
+      prefix: SimpleIdentifier
+        token: p
+        element: <testLibraryFragment>::@prefix::p
+        staticType: null
+      period: .
+      identifier: SimpleIdentifier
+        token: C
+        element: package:test/a.dart::@class::C
+        staticType: null
+      element: package:test/a.dart::@class::C
+      staticType: null
+    operator: .
+    propertyName: SimpleIdentifier
+      token: value
+      element: <null>
+      staticType: null
+    staticType: null
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 1
+    correspondingParameter: package:test/a.dart::@class::C::@setter::value::@formalParameter::value
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: package:test/a.dart::@class::C::@setter::value
+  writeType: int
+  element: <null>
+  staticType: int
+''');
+  }
+
+  test_chain_staticQualifier_precedingGetter_setterOnly() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+class C {
+  static C get instance => C();
+  set value(int value) {}
+}
+void f() {
+  C.instance.value = 1;
+}
+''');
+    assertResolvedNodeText(result.findNode.singleDirectAssignment, r'''
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: ReceiverPropertyExtraction
+      receiver: StaticQualifier
+        name: C
+        element: <testLibrary>::@class::C
+      operator: .
+      name: instance
+      resolution: GetterInvocationResolution
+        element: <testLibrary>::@class::C::@getter::instance
+        invokeType: C Function()
+        type: C
+      staticType: C
+    operator: .
+    name: value
+    read: <null>
+    write: SetterInvocationResolution
+      element: <testLibrary>::@class::C::@setter::value
+      acceptedType: int
+  operator: =
+  value: IntegerLiteral
+    literal: 1
+    correspondingParameter: <testLibrary>::@class::C::@setter::value::@formalParameter::value
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: PrefixedIdentifier
+      prefix: SimpleIdentifier
+        token: C
+        element: <testLibrary>::@class::C
+        staticType: null
+      period: .
+      identifier: SimpleIdentifier
+        token: instance
+        element: <testLibrary>::@class::C::@getter::instance
+        staticType: C
+      element: <testLibrary>::@class::C::@getter::instance
+      staticType: C
+    operator: .
+    propertyName: SimpleIdentifier
+      token: value
+      element: <null>
+      staticType: null
+    staticType: null
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 1
+    correspondingParameter: <testLibrary>::@class::C::@setter::value::@formalParameter::value
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: <testLibrary>::@class::C::@setter::value
+  writeType: int
+  element: <null>
+  staticType: int
+''');
+  }
+
+  test_classInstantiation_staticSetter() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+class C<T> {
+  static set value(int value) {}
+}
+void f() {
+  C<int>.value = 1;
+//^^^^^^^^^^^^
+// [diag.classInstantiationAccessToStaticMember] The static member 'value' can't be accessed on a class instantiation.
+}
+''');
+
+    var node = result.findNode.singleDirectAssignment;
+    assertResolvedNodeText(node, r'''
+DirectAssignment
+  target: InvalidExpressionAssignmentTarget
+    expression: ConstructorTearOff
+      typeReference: ConstructorTypeReference
+        name: C
+        typeArguments: TypeArgumentList
+          leftBracket: <
+          arguments
+            NamedType
+              name: int
+              element: dart:core::@class::int
+              type: int
+          rightBracket: >
+        element: <testLibrary>::@class::C
+        type: C<int>
+      selector: ConstructorSelector
+        period: .
+        name2: value
+      element: <null>
+      staticType: InvalidType
+    write: InvalidWriteResolution
+  operator: =
+  value: IntegerLiteral
+    literal: 1
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: ConstructorReference
+    constructorName: ConstructorName
+      type: NamedType
+        name: C
+        typeArguments: TypeArgumentList
+          leftBracket: <
+          arguments
+            NamedType
+              name: int
+              element: dart:core::@class::int
+              type: int
+          rightBracket: >
+        element: <testLibrary>::@class::C
+        type: null
+      period: .
+      name: SimpleIdentifier
+        token: value
+        element: <null>
+        staticType: null
+      element: <null>
+    staticType: InvalidType
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 1
+    correspondingParameter: <null>
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: <null>
+  writeType: InvalidType
+  element: <null>
+  staticType: int
+''');
+  }
+
   test_compound_binaryOperator() async {
     var result = await resolveTestCodeWithDiagnostics(r'''
 void f(dynamic x) {
@@ -107,16 +436,16 @@ CompoundAssignment
       element: <testLibrary>::@function::g::@formalParameter::a
       acceptedType: int
   operator: +=
-  value: MethodInvocation
-    methodName: SimpleIdentifier
-      token: f
-      element: <testLibrary>::@function::f
-      staticType: T Function<T>()
+  value: UnqualifiedFunctionInvocation
+    name: f
     argumentList: ArgumentList
       leftParenthesis: (
       rightParenthesis: )
+    resolution: ExecutableInvocationResolution
+      element: <testLibrary>::@function::f
+      invokeType: int Function()
+      type: int
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
-    staticInvokeType: int Function()
     staticType: int
     typeArgumentTypes
       int
@@ -163,10 +492,12 @@ g(List<int> a) {
     var node = result.findNode.compoundAssignment('+= f()');
     assertResolvedNodeText(node, r'''
 CompoundAssignment
-  target: IndexAssignmentTarget
-    receiver: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::g::@formalParameter::a
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::g::@formalParameter::a
+        type: List<int>
       staticType: List<int>
     leftBracket: [
     index: IntegerLiteral
@@ -189,16 +520,16 @@ CompoundAssignment
       invokeType: void Function(int, int)
       acceptedType: int
   operator: +=
-  value: MethodInvocation
-    methodName: SimpleIdentifier
-      token: f
-      element: <testLibrary>::@function::f
-      staticType: T Function<T>()
+  value: UnqualifiedFunctionInvocation
+    name: f
     argumentList: ArgumentList
       leftParenthesis: (
       rightParenthesis: )
+    resolution: ExecutableInvocationResolution
+      element: <testLibrary>::@function::f
+      invokeType: int Function()
+      type: int
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
-    staticInvokeType: int Function()
     staticType: int
     typeArgumentTypes
       int
@@ -271,16 +602,16 @@ CompoundAssignment
       element: <testLibrary>::@function::g::@formalParameter::a
       acceptedType: num
   operator: +=
-  value: MethodInvocation
-    methodName: SimpleIdentifier
-      token: f
-      element: <testLibrary>::@function::f
-      staticType: T Function<T>()
+  value: UnqualifiedFunctionInvocation
+    name: f
     argumentList: ArgumentList
       leftParenthesis: (
       rightParenthesis: )
+    resolution: ExecutableInvocationResolution
+      element: <testLibrary>::@function::f
+      invokeType: int Function()
+      type: int
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
-    staticInvokeType: int Function()
     staticType: int
     typeArgumentTypes
       int
@@ -340,20 +671,22 @@ CompoundAssignment
       acceptedType: num
   operator: +=
   value: ConditionalExpression
-    condition2: SimpleIdentifier
-      token: b
-      element: <testLibrary>::@function::g::@formalParameter::b
+    condition2: UnqualifiedNameExpression
+      name: b
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::g::@formalParameter::b
+        type: bool
       staticType: bool
     question: ?
-    thenExpression2: MethodInvocation
-      methodName: SimpleIdentifier
-        token: f
-        element: <testLibrary>::@function::f
-        staticType: T Function<T>()
+    thenExpression2: UnqualifiedFunctionInvocation
+      name: f
       argumentList: ArgumentList
         leftParenthesis: (
         rightParenthesis: )
-      staticInvokeType: int Function()
+      resolution: ExecutableInvocationResolution
+        element: <testLibrary>::@function::f
+        invokeType: int Function()
+        type: int
       staticType: int
       typeArgumentTypes
         int
@@ -405,9 +738,15 @@ V1: AssignmentExpression
   staticType: num
 ''');
 
-    var node2 = result.findNode.simple('a;');
+    var node2 = result.findNode.unqualifiedNameExpression('a;');
     assertResolvedNodeText(node2, r'''
-SimpleIdentifier
+UnqualifiedNameExpression
+  name: a
+  resolution: VariableReadResolution
+    element: <testLibrary>::@function::g::@formalParameter::a
+    type: num
+  staticType: num
+V1: SimpleIdentifier
   token: a
   element: <testLibrary>::@function::g::@formalParameter::a
   staticType: num
@@ -467,10 +806,33 @@ void f(dynamic a) {
 }
 ''');
 
-    var node = result.findNode.singleAssignmentExpression;
+    var node = result.findNode.singleCompoundAssignment;
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PrefixedIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: dynamic
+      staticType: dynamic
+    operator: .
+    name: foo
+    read: DynamicPropertyReadResolution
+      type: dynamic
+    write: DynamicPropertyWriteResolution
+      acceptedType: dynamic
+  operator: +=
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  binaryOperator: add
+  element: <null>
+  operatorResultType: dynamic
+  staticType: dynamic
+V1: AssignmentExpression
+  leftHandSide: PrefixedIdentifier
     prefix: SimpleIdentifier
       token: a
       element: <testLibrary>::@function::f::@formalParameter::a
@@ -483,7 +845,7 @@ AssignmentExpression
     element: <null>
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
@@ -503,11 +865,40 @@ void f(dynamic a) {
 }
 ''');
 
-    var node = result.findNode.singleAssignmentExpression;
+    var node = result.findNode.singleCompoundAssignment;
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: PrefixedIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: ReceiverPropertyExtraction
+      receiver: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: dynamic
+        staticType: dynamic
+      operator: .
+      name: foo
+      resolution: DynamicPropertyReadResolution
+        type: dynamic
+      staticType: dynamic
+    operator: .
+    name: bar
+    read: DynamicPropertyReadResolution
+      type: dynamic
+    write: DynamicPropertyWriteResolution
+      acceptedType: dynamic
+  operator: +=
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  binaryOperator: add
+  element: <null>
+  operatorResultType: dynamic
+  staticType: dynamic
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: PrefixedIdentifier
       prefix: SimpleIdentifier
         token: a
         element: <testLibrary>::@function::f::@formalParameter::a
@@ -526,7 +917,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
@@ -536,6 +927,535 @@ AssignmentExpression
   writeType: dynamic
   element: <null>
   staticType: dynamic
+''');
+  }
+
+  test_functionInstantiation_property_compound() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+T identity<T>(T value) => value;
+extension E on int Function(int) {
+  int get value => 0;
+  set value(int value) {}
+}
+void f() {
+  identity<int>.value += 1;
+}
+''');
+
+    var node = result.findNode.singleCompoundAssignment;
+    assertResolvedNodeText(node, r'''
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: FunctionInstantiation
+      operand: UnqualifiedNameExpression
+        name: identity
+        resolution: ExecutableTearOffResolution
+          element: <testLibrary>::@function::identity
+          type: T Function<T>(T)
+        staticType: T Function<T>(T)
+      typeArguments: TypeArgumentList
+        leftBracket: <
+        arguments
+          NamedType
+            name: int
+            element: dart:core::@class::int
+            type: int
+        rightBracket: >
+      staticType: int Function(int)
+      typeArgumentTypes
+        int
+    operator: .
+    name: value
+    read: GetterInvocationResolution
+      element: <testLibrary>::@extension::E::@getter::value
+      invokeType: int Function()
+      type: int
+    write: SetterInvocationResolution
+      element: <testLibrary>::@extension::E::@setter::value
+      acceptedType: int
+  operator: +=
+  value: IntegerLiteral
+    literal: 1
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: FunctionReference
+      function: SimpleIdentifier
+        token: identity
+        element: <testLibrary>::@function::identity
+        staticType: T Function<T>(T)
+      typeArguments: TypeArgumentList
+        leftBracket: <
+        arguments
+          NamedType
+            name: int
+            element: dart:core::@class::int
+            type: int
+        rightBracket: >
+      staticType: int Function(int)
+      typeArgumentTypes
+        int
+    operator: .
+    propertyName: SimpleIdentifier
+      token: value
+      element: <null>
+      staticType: null
+    staticType: null
+  operator: +=
+  rightHandSide: IntegerLiteral
+    literal: 1
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  readElement: <testLibrary>::@extension::E::@getter::value
+  readType: int
+  writeElement: <testLibrary>::@extension::E::@setter::value
+  writeType: int
+  element: dart:core::@class::num::@method::+
+  staticType: int
+''');
+  }
+
+  test_functionInstantiation_property_ifNull() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+T identity<T>(T value) => value;
+extension E on int Function(int) {
+  int? get value => null;
+  set value(int? value) {}
+}
+void f() {
+  identity<int>.value ??= 1;
+}
+''');
+
+    var node = result.findNode.singleIfNullAssignment;
+    assertResolvedNodeText(node, r'''
+IfNullAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: FunctionInstantiation
+      operand: UnqualifiedNameExpression
+        name: identity
+        resolution: ExecutableTearOffResolution
+          element: <testLibrary>::@function::identity
+          type: T Function<T>(T)
+        staticType: T Function<T>(T)
+      typeArguments: TypeArgumentList
+        leftBracket: <
+        arguments
+          NamedType
+            name: int
+            element: dart:core::@class::int
+            type: int
+        rightBracket: >
+      staticType: int Function(int)
+      typeArgumentTypes
+        int
+    operator: .
+    name: value
+    read: GetterInvocationResolution
+      element: <testLibrary>::@extension::E::@getter::value
+      invokeType: int? Function()
+      type: int?
+    write: SetterInvocationResolution
+      element: <testLibrary>::@extension::E::@setter::value
+      acceptedType: int?
+  operator: ??=
+  value: IntegerLiteral
+    literal: 1
+    correspondingParameter: <testLibrary>::@extension::E::@setter::value::@formalParameter::value
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: FunctionReference
+      function: SimpleIdentifier
+        token: identity
+        element: <testLibrary>::@function::identity
+        staticType: T Function<T>(T)
+      typeArguments: TypeArgumentList
+        leftBracket: <
+        arguments
+          NamedType
+            name: int
+            element: dart:core::@class::int
+            type: int
+        rightBracket: >
+      staticType: int Function(int)
+      typeArgumentTypes
+        int
+    operator: .
+    propertyName: SimpleIdentifier
+      token: value
+      element: <null>
+      staticType: null
+    staticType: null
+  operator: ??=
+  rightHandSide: IntegerLiteral
+    literal: 1
+    correspondingParameter: <testLibrary>::@extension::E::@setter::value::@formalParameter::value
+    staticType: int
+  readElement: <testLibrary>::@extension::E::@getter::value
+  readType: int?
+  writeElement: <testLibrary>::@extension::E::@setter::value
+  writeType: int?
+  element: <null>
+  staticType: int
+''');
+  }
+
+  test_functionTypeAlias_instantiated_compound() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+typedef Fn<T> = void Function(T);
+extension E on Type {
+  int get foo => 0;
+  set foo(int value) {}
+}
+void f() {
+  Fn<int>.foo += 1;
+//        ^^^
+// [diag.undefinedGetterOnFunctionType] The getter 'foo' isn't defined for the 'Fn' function type.
+}
+''');
+
+    var node = result.findNode.singleCompoundAssignment;
+    assertResolvedNodeText(node, r'''
+CompoundAssignment
+  target: InvalidExpressionAssignmentTarget
+    expression: ConstructorTearOff
+      typeReference: ConstructorTypeReference
+        name: Fn
+        typeArguments: TypeArgumentList
+          leftBracket: <
+          arguments
+            NamedType
+              name: int
+              element: dart:core::@class::int
+              type: int
+          rightBracket: >
+        element: <testLibrary>::@typeAlias::Fn
+        type: void Function(int)
+          alias: <testLibrary>::@typeAlias::Fn
+            typeArguments
+              int
+      selector: ConstructorSelector
+        period: .
+        name2: foo
+      element: <null>
+      staticType: InvalidType
+    read: InvalidReadResolution
+    write: InvalidWriteResolution
+  operator: +=
+  value: IntegerLiteral
+    literal: 1
+    correspondingParameter: <null>
+    staticType: int
+  binaryOperator: add
+  element: <null>
+  operatorResultType: InvalidType
+  staticType: InvalidType
+V1: AssignmentExpression
+  leftHandSide: ConstructorReference
+    constructorName: ConstructorName
+      type: NamedType
+        name: Fn
+        typeArguments: TypeArgumentList
+          leftBracket: <
+          arguments
+            NamedType
+              name: int
+              element: dart:core::@class::int
+              type: int
+          rightBracket: >
+        element: <testLibrary>::@typeAlias::Fn
+        type: null
+      period: .
+      name: SimpleIdentifier
+        token: foo
+        element: <null>
+        staticType: null
+      element: <null>
+    staticType: InvalidType
+  operator: +=
+  rightHandSide: IntegerLiteral
+    literal: 1
+    correspondingParameter: <null>
+    staticType: int
+  readElement: <null>
+  readType: InvalidType
+  writeElement: <null>
+  writeType: InvalidType
+  element: <null>
+  staticType: InvalidType
+''');
+  }
+
+  test_functionTypeAlias_instantiated_setter() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+typedef Fn<T> = void Function(T);
+
+void bar() {
+  Fn<int>.foo = 7;
+//        ^^^
+// [diag.undefinedSetterOnFunctionType] The setter 'foo' isn't defined for the 'Fn' function type.
+}
+
+extension E on Type {
+  set foo(int value) {}
+}
+''');
+
+    var node = result.findNode.singleDirectAssignment;
+    assertResolvedNodeText(node, r'''
+DirectAssignment
+  target: InvalidExpressionAssignmentTarget
+    expression: ConstructorTearOff
+      typeReference: ConstructorTypeReference
+        name: Fn
+        typeArguments: TypeArgumentList
+          leftBracket: <
+          arguments
+            NamedType
+              name: int
+              element: dart:core::@class::int
+              type: int
+          rightBracket: >
+        element: <testLibrary>::@typeAlias::Fn
+        type: void Function(int)
+          alias: <testLibrary>::@typeAlias::Fn
+            typeArguments
+              int
+      selector: ConstructorSelector
+        period: .
+        name2: foo
+      element: <null>
+      staticType: InvalidType
+    write: InvalidWriteResolution
+  operator: =
+  value: IntegerLiteral
+    literal: 7
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: ConstructorReference
+    constructorName: ConstructorName
+      type: NamedType
+        name: Fn
+        typeArguments: TypeArgumentList
+          leftBracket: <
+          arguments
+            NamedType
+              name: int
+              element: dart:core::@class::int
+              type: int
+          rightBracket: >
+        element: <testLibrary>::@typeAlias::Fn
+        type: null
+      period: .
+      name: SimpleIdentifier
+        token: foo
+        element: <null>
+        staticType: null
+      element: <null>
+    staticType: InvalidType
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 7
+    correspondingParameter: <null>
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: <null>
+  writeType: InvalidType
+  element: <null>
+  staticType: int
+''');
+  }
+
+  test_functionTypeAlias_instantiated_setter_parenthesized() async {
+    var result = await resolveTestCodeWithDiagnostics('''
+typedef Fn<T> = void Function(T);
+extension E on Type {
+  set foo(int value) {}
+}
+void f() {
+  (Fn<int>).foo = 1;
+}
+''');
+
+    var node = result.findNode.singleDirectAssignment;
+    assertResolvedNodeText(node, r'''
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: ParenthesizedExpression
+      leftParenthesis: (
+      expression2: TypeLiteral
+        type: NamedType
+          name: Fn
+          typeArguments: TypeArgumentList
+            leftBracket: <
+            arguments
+              NamedType
+                name: int
+                element: dart:core::@class::int
+                type: int
+            rightBracket: >
+          element: <testLibrary>::@typeAlias::Fn
+          type: void Function(int)
+            alias: <testLibrary>::@typeAlias::Fn
+              typeArguments
+                int
+        staticType: Type
+      rightParenthesis: )
+      staticType: Type
+    operator: .
+    name: foo
+    read: <null>
+    write: SetterInvocationResolution
+      element: <testLibrary>::@extension::E::@setter::foo
+      acceptedType: int
+  operator: =
+  value: IntegerLiteral
+    literal: 1
+    correspondingParameter: <testLibrary>::@extension::E::@setter::foo::@formalParameter::value
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: ParenthesizedExpression
+      leftParenthesis: (
+      expression: TypeLiteral
+        type: NamedType
+          name: Fn
+          typeArguments: TypeArgumentList
+            leftBracket: <
+            arguments
+              NamedType
+                name: int
+                element: dart:core::@class::int
+                type: int
+            rightBracket: >
+          element: <testLibrary>::@typeAlias::Fn
+          type: void Function(int)
+            alias: <testLibrary>::@typeAlias::Fn
+              typeArguments
+                int
+        staticType: Type
+      rightParenthesis: )
+      staticType: Type
+    operator: .
+    propertyName: SimpleIdentifier
+      token: foo
+      element: <null>
+      staticType: null
+    staticType: null
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 1
+    correspondingParameter: <testLibrary>::@extension::E::@setter::foo::@formalParameter::value
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: <testLibrary>::@extension::E::@setter::foo
+  writeType: int
+  element: <null>
+  staticType: int
+''');
+  }
+
+  test_functionTypeAlias_instantiated_setter_prefixed() async {
+    newFile('$testPackageLibPath/a.dart', '''
+typedef Fn<T> = void Function(T);
+''');
+    var result = await resolveTestCodeWithDiagnostics('''
+import 'a.dart' as a;
+extension E on Type {
+  set foo(int value) {}
+}
+void f() {
+  a.Fn<int>.foo = 1;
+//          ^^^
+// [diag.undefinedSetterOnFunctionType] The setter 'foo' isn't defined for the 'a.Fn' function type.
+}
+''');
+
+    var node = result.findNode.singleDirectAssignment;
+    assertResolvedNodeText(node, r'''
+DirectAssignment
+  target: InvalidExpressionAssignmentTarget
+    expression: ConstructorTearOff
+      typeReference: ConstructorTypeReference
+        importPrefix: ImportPrefixReference
+          name: a
+          period: .
+          element: <testLibraryFragment>::@prefix::a
+        name: Fn
+        typeArguments: TypeArgumentList
+          leftBracket: <
+          arguments
+            NamedType
+              name: int
+              element: dart:core::@class::int
+              type: int
+          rightBracket: >
+        element: package:test/a.dart::@typeAlias::Fn
+        type: void Function(int)
+          alias: package:test/a.dart::@typeAlias::Fn
+            typeArguments
+              int
+      selector: ConstructorSelector
+        period: .
+        name2: foo
+      element: <null>
+      staticType: InvalidType
+    write: InvalidWriteResolution
+  operator: =
+  value: IntegerLiteral
+    literal: 1
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: ConstructorReference
+    constructorName: ConstructorName
+      type: NamedType
+        importPrefix: ImportPrefixReference
+          name: a
+          period: .
+          element: <testLibraryFragment>::@prefix::a
+        name: Fn
+        typeArguments: TypeArgumentList
+          leftBracket: <
+          arguments
+            NamedType
+              name: int
+              element: dart:core::@class::int
+              type: int
+          rightBracket: >
+        element: package:test/a.dart::@typeAlias::Fn
+        type: null
+      period: .
+      name: SimpleIdentifier
+        token: foo
+        element: <null>
+        staticType: null
+      element: <null>
+    staticType: InvalidType
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 1
+    correspondingParameter: <null>
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: <null>
+  writeType: InvalidType
+  element: <null>
+  staticType: int
 ''');
   }
 
@@ -564,10 +1484,12 @@ IfNullAssignment
       element: <testLibrary>::@function::f::@formalParameter::x
       acceptedType: Object?
   operator: ??=
-  value: SimpleIdentifier
-    token: c
+  value: UnqualifiedNameExpression
+    name: c
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::c
+      type: C
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::c
     staticType: C
   staticType: Object
 V1: AssignmentExpression
@@ -612,10 +1534,12 @@ IfNullAssignment
       element: <testLibrary>::@function::f::@formalParameter::o1
       acceptedType: Object?
   operator: ??=
-  value: SimpleIdentifier
-    token: listNum
+  value: UnqualifiedNameExpression
+    name: listNum
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::listNum
+      type: List<num>
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::listNum
     staticType: List<num>
   staticType: Object
 V1: AssignmentExpression
@@ -696,10 +1620,27 @@ void f() {
 }
 ''');
 
-    var node = result.findNode.assignment('= 0');
+    var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PrefixedIdentifier
+DirectAssignment
+  target: ImportPrefixedAssignmentTarget
+    importPrefix: ImportPrefixReference
+      name: prefix
+      period: .
+      element: <testLibraryFragment>::@prefix::prefix
+    name: v
+    read: <null>
+    write: SetterInvocationResolution
+      element: package:test/a.dart::@setter::v
+      acceptedType: int
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: package:test/a.dart::@setter::v::@formalParameter::value
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PrefixedIdentifier
     prefix: SimpleIdentifier
       token: prefix
       element: <testLibraryFragment>::@prefix::prefix
@@ -712,7 +1653,7 @@ AssignmentExpression
     element: <null>
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: package:test/a.dart::@setter::v::@formalParameter::value
     staticType: int
@@ -720,189 +1661,6 @@ AssignmentExpression
   readType: null
   writeElement: package:test/a.dart::@setter::v
   writeType: int
-  element: <null>
-  staticType: int
-''');
-  }
-
-  test_indexAssignmentTarget_dynamic() async {
-    var result = await resolveTestCodeWithDiagnostics(r'''
-void f(dynamic a) {
-  a[0] = 2;
-}
-''');
-
-    var node = result.findNode.directAssignment('[0] = 2');
-    assertResolvedNodeText(node, r'''
-DirectAssignment
-  target: IndexAssignmentTarget
-    receiver: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
-      staticType: dynamic
-    leftBracket: [
-    index: IntegerLiteral
-      literal: 0
-      correspondingParameter: <null>
-      staticType: int
-    rightBracket: ]
-    read: <null>
-    write: DynamicIndexWriteResolution
-      acceptedType: dynamic
-  operator: =
-  value: IntegerLiteral
-    literal: 2
-    correspondingParameter: <null>
-    staticType: int
-  staticType: int
-V1: AssignmentExpression
-  leftHandSide: IndexExpression
-    target: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
-      staticType: dynamic
-    leftBracket: [
-    index: IntegerLiteral
-      literal: 0
-      correspondingParameter: <null>
-      staticType: int
-    rightBracket: ]
-    element: <null>
-    staticType: null
-  operator: =
-  rightHandSide: IntegerLiteral
-    literal: 2
-    correspondingParameter: <null>
-    staticType: int
-  readElement: <null>
-  readType: null
-  writeElement: <null>
-  writeType: dynamic
-  element: <null>
-  staticType: int
-''');
-  }
-
-  test_indexAssignmentTarget_invalid() async {
-    var result = await resolveTestCodeWithDiagnostics(r'''
-void f(int a) {
-  a[0] = 2;
-// ^^^
-// [diag.undefinedOperator] The operator '[]=' isn't defined for the type 'int'.
-}
-''');
-
-    var node = result.findNode.directAssignment('[0] = 2');
-    assertResolvedNodeText(node, r'''
-DirectAssignment
-  target: IndexAssignmentTarget
-    receiver: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
-      staticType: int
-    leftBracket: [
-    index: IntegerLiteral
-      literal: 0
-      correspondingParameter: <null>
-      staticType: int
-    rightBracket: ]
-    read: <null>
-    write: InvalidIndexWriteResolution
-      acceptedType: InvalidType
-      recovery: <null>
-  operator: =
-  value: IntegerLiteral
-    literal: 2
-    correspondingParameter: <null>
-    staticType: int
-  staticType: int
-V1: AssignmentExpression
-  leftHandSide: IndexExpression
-    target: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
-      staticType: int
-    leftBracket: [
-    index: IntegerLiteral
-      literal: 0
-      correspondingParameter: <null>
-      staticType: int
-    rightBracket: ]
-    element: <null>
-    staticType: null
-  operator: =
-  rightHandSide: IntegerLiteral
-    literal: 2
-    correspondingParameter: <null>
-    staticType: int
-  readElement: <null>
-  readType: null
-  writeElement: <null>
-  writeType: InvalidType
-  element: <null>
-  staticType: int
-''');
-  }
-
-  test_indexAssignmentTarget_method() async {
-    var result = await resolveTestCodeWithDiagnostics(r'''
-class A {
-  operator[]=(int index, num _) {}
-}
-
-void f(A a) {
-  a[0] = 2;
-}
-''');
-
-    var node = result.findNode.directAssignment('[0] = 2');
-    assertResolvedNodeText(node, r'''
-DirectAssignment
-  target: IndexAssignmentTarget
-    receiver: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
-      staticType: A
-    leftBracket: [
-    index: IntegerLiteral
-      literal: 0
-      correspondingParameter: <testLibrary>::@class::A::@method::[]=::@formalParameter::index
-      staticType: int
-    rightBracket: ]
-    read: <null>
-    write: MethodIndexWriteResolution
-      element: <testLibrary>::@class::A::@method::[]=
-      invokeType: void Function(int, num)
-      acceptedType: num
-  operator: =
-  value: IntegerLiteral
-    literal: 2
-    correspondingParameter: <testLibrary>::@class::A::@method::[]=::@formalParameter::_
-    staticType: int
-  staticType: int
-V1: AssignmentExpression
-  leftHandSide: IndexExpression
-    target: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
-      staticType: A
-    leftBracket: [
-    index: IntegerLiteral
-      literal: 0
-      correspondingParameter: <testLibrary>::@class::A::@method::[]=::@formalParameter::index
-      staticType: int
-    rightBracket: ]
-    element: <null>
-    staticType: null
-  operator: =
-  rightHandSide: IntegerLiteral
-    literal: 2
-    correspondingParameter: <testLibrary>::@class::A::@method::[]=::@formalParameter::_
-    staticType: int
-  readElement: <null>
-  readType: null
-  writeElement: <testLibrary>::@class::A::@method::[]=
-  writeType: num
   element: <null>
   staticType: int
 ''');
@@ -972,6 +1730,64 @@ V1: AssignmentExpression
 ''');
   }
 
+  test_indexExpression_cascade_direct_writeInvalid_threeParameters() async {
+    var result = await resolveTestCodeWithDiagnostics(r'''
+class A {
+  void operator []=(List<int> index, int value, int extra) {}
+//              ^^^
+// [diag.wrongNumberOfParametersForOperator] Operator '[]=' should declare exactly 2 parameters, but 3 found.
+}
+
+void f(A foo) {
+  foo..[[]] = 0;
+}
+''');
+    var node = result.findNode.directAssignment('[[]] = 0');
+    assertResolvedNodeText(node, r'''
+DirectAssignment
+  target: CascadeIndexAssignmentTarget
+    leftBracket: [
+    index: ListLiteral
+      leftBracket: [
+      rightBracket: ]
+      correspondingParameter: <testLibrary>::@class::A::@method::[]=::@formalParameter::index
+      staticType: List<int>
+    rightBracket: ]
+    read: <null>
+    write: InvalidIndexWriteResolution
+      recoveryElement: <testLibrary>::@class::A::@method::[]=
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: IndexExpression
+    period: ..
+    leftBracket: [
+    index: ListLiteral
+      leftBracket: [
+      rightBracket: ]
+      correspondingParameter: <testLibrary>::@class::A::@method::[]=::@formalParameter::index
+      staticType: List<int>
+    rightBracket: ]
+    element: <null>
+    staticType: null
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: <testLibrary>::@class::A::@method::[]=
+  writeType: InvalidType
+  element: <null>
+  staticType: int
+''');
+  }
+
   test_indexExpression_cascade_ifNull() async {
     var result = await resolveTestCodeWithDiagnostics(r'''
 class A {
@@ -1023,10 +1839,12 @@ void f(dynamic a) {
     var node = result.findNode.singleCompoundAssignment;
     assertResolvedNodeText(node, r'''
 CompoundAssignment
-  target: IndexAssignmentTarget
-    receiver: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: dynamic
       staticType: dynamic
     leftBracket: [
     index: IntegerLiteral
@@ -1090,10 +1908,12 @@ void f(A a) {
     var node = result.findNode.compoundAssignment('[0] += 2');
     assertResolvedNodeText(node, r'''
 CompoundAssignment
-  target: IndexAssignmentTarget
-    receiver: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: A
       staticType: A
     leftBracket: [
     index: IntegerLiteral
@@ -1161,10 +1981,12 @@ void f(A a) {
     var node = result.findNode.compoundAssignment('[0] += 2.0');
     assertResolvedNodeText(node, r'''
 CompoundAssignment
-  target: IndexAssignmentTarget
-    receiver: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: A
       staticType: A
     leftBracket: [
     index: IntegerLiteral
@@ -1233,10 +2055,12 @@ void f(A a) {
     var node = result.findNode.compoundAssignment('[0] += 2');
     assertResolvedNodeText(node, r'''
 CompoundAssignment
-  target: IndexAssignmentTarget
-    receiver: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: A
       staticType: A
     leftBracket: [
     index: IntegerLiteral
@@ -1245,8 +2069,7 @@ CompoundAssignment
       staticType: int
     rightBracket: ]
     read: InvalidIndexReadResolution
-      type: InvalidType
-      recovery: <null>
+      recoveryElement: <null>
     write: MethodIndexWriteResolution
       element: <testLibrary>::@class::A::@method::[]=
       invokeType: void Function(int, num)
@@ -1304,10 +2127,12 @@ void f(A a) {
     var node = result.findNode.compoundAssignment('[0] += 2');
     assertResolvedNodeText(node, r'''
 CompoundAssignment
-  target: IndexAssignmentTarget
-    receiver: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: A
       staticType: A
     leftBracket: [
     index: IntegerLiteral
@@ -1320,8 +2145,7 @@ CompoundAssignment
       invokeType: int Function(int)
       type: int
     write: InvalidIndexWriteResolution
-      acceptedType: InvalidType
-      recovery: <null>
+      recoveryElement: <null>
   operator: +=
   value: IntegerLiteral
     literal: 2
@@ -1359,6 +2183,211 @@ V1: AssignmentExpression
 ''');
   }
 
+  test_indexExpression_instance_direct_writeInvalid_noParameters() async {
+    var result = await resolveTestCodeWithDiagnostics(r'''
+class A {
+  void operator []=() {}
+//              ^^^
+// [diag.wrongNumberOfParametersForOperator] Operator '[]=' should declare exactly 2 parameters, but 0 found.
+}
+
+void f(A foo) {
+  foo[[]] = 0;
+}
+''');
+    var node = result.findNode.directAssignment('foo[[]] = 0');
+    assertResolvedNodeText(node, r'''
+DirectAssignment
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: foo
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::foo
+        type: A
+      staticType: A
+    leftBracket: [
+    index: ListLiteral
+      leftBracket: [
+      rightBracket: ]
+      correspondingParameter: <null>
+      staticType: List<dynamic>
+    rightBracket: ]
+    read: <null>
+    write: InvalidIndexWriteResolution
+      recoveryElement: <testLibrary>::@class::A::@method::[]=
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: IndexExpression
+    target: SimpleIdentifier
+      token: foo
+      element: <testLibrary>::@function::f::@formalParameter::foo
+      staticType: A
+    leftBracket: [
+    index: ListLiteral
+      leftBracket: [
+      rightBracket: ]
+      correspondingParameter: <null>
+      staticType: List<dynamic>
+    rightBracket: ]
+    element: <null>
+    staticType: null
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: <testLibrary>::@class::A::@method::[]=
+  writeType: InvalidType
+  element: <null>
+  staticType: int
+''');
+  }
+
+  test_indexExpression_instance_direct_writeInvalid_oneParameter_generic() async {
+    var result = await resolveTestCodeWithDiagnostics(r'''
+class A<T> {
+  void operator []=(List<T> index) {}
+//              ^^^
+// [diag.wrongNumberOfParametersForOperator] Operator '[]=' should declare exactly 2 parameters, but 1 found.
+}
+
+void f(A<int> foo) {
+  foo[[]] = 0;
+}
+''');
+    var node = result.findNode.directAssignment('foo[[]] = 0');
+    assertResolvedNodeText(node, r'''
+DirectAssignment
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: foo
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::foo
+        type: A<int>
+      staticType: A<int>
+    leftBracket: [
+    index: ListLiteral
+      leftBracket: [
+      rightBracket: ]
+      correspondingParameter: SubstitutedFormalParameterElementImpl
+        baseElement: <testLibrary>::@class::A::@method::[]=::@formalParameter::index
+        substitution: {T: int}
+      staticType: List<int>
+    rightBracket: ]
+    read: <null>
+    write: InvalidIndexWriteResolution
+      recoveryElement: SubstitutedMethodElementImpl
+        baseElement: <testLibrary>::@class::A::@method::[]=
+        substitution: {T: int}
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: IndexExpression
+    target: SimpleIdentifier
+      token: foo
+      element: <testLibrary>::@function::f::@formalParameter::foo
+      staticType: A<int>
+    leftBracket: [
+    index: ListLiteral
+      leftBracket: [
+      rightBracket: ]
+      correspondingParameter: SubstitutedFormalParameterElementImpl
+        baseElement: <testLibrary>::@class::A::@method::[]=::@formalParameter::index
+        substitution: {T: int}
+      staticType: List<int>
+    rightBracket: ]
+    element: <null>
+    staticType: null
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: SubstitutedMethodElementImpl
+    baseElement: <testLibrary>::@class::A::@method::[]=
+    substitution: {T: int}
+  writeType: InvalidType
+  element: <null>
+  staticType: int
+''');
+  }
+
+  test_indexExpression_instance_direct_writeInvalid_oneParameter_indexType() async {
+    var result = await resolveTestCodeWithDiagnostics(r'''
+class A {
+  void operator []=(int index) {}
+//              ^^^
+// [diag.wrongNumberOfParametersForOperator] Operator '[]=' should declare exactly 2 parameters, but 1 found.
+}
+
+void f(A foo) {
+  foo['bar'] = 0;
+//    ^^^^^
+// [diag.argumentTypeNotAssignable] The argument type 'String' can't be assigned to the parameter type 'int'.
+}
+''');
+    var node = result.findNode.directAssignment("foo['bar'] = 0");
+    assertResolvedNodeText(node, r'''
+DirectAssignment
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: foo
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::foo
+        type: A
+      staticType: A
+    leftBracket: [
+    index: SimpleStringLiteral
+      literal: 'bar'
+    rightBracket: ]
+    read: <null>
+    write: InvalidIndexWriteResolution
+      recoveryElement: <testLibrary>::@class::A::@method::[]=
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: IndexExpression
+    target: SimpleIdentifier
+      token: foo
+      element: <testLibrary>::@function::f::@formalParameter::foo
+      staticType: A
+    leftBracket: [
+    index: SimpleStringLiteral
+      literal: 'bar'
+    rightBracket: ]
+    element: <null>
+    staticType: null
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: <testLibrary>::@class::A::@method::[]=
+  writeType: InvalidType
+  element: <null>
+  staticType: int
+''');
+  }
+
   test_indexExpression_instance_ifNull() async {
     var result = await resolveTestCodeWithDiagnostics(r'''
 class A {
@@ -1374,10 +2403,12 @@ void f(A a) {
     var node = result.findNode.ifNullAssignment('[0] ??= 2');
     assertResolvedNodeText(node, r'''
 IfNullAssignment
-  target: IndexAssignmentTarget
-    receiver: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: A
       staticType: A
     leftBracket: [
     index: IntegerLiteral
@@ -1443,23 +2474,28 @@ test(A? a, String s) {
     var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
 DirectAssignment
-  target: IndexAssignmentTarget
-    receiver: PropertyAccess
-      target2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::test::@formalParameter::a
+  target: ReceiverIndexAssignmentTarget
+    receiver: ReceiverPropertyExtraction
+      receiver: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::test::@formalParameter::a
+          type: A?
         staticType: A?
       operator: ?.
-      propertyName: SimpleIdentifier
-        token: b
+      name: b
+      resolution: GetterInvocationResolution
         element: <testLibrary>::@class::A::@getter::b
-        staticType: B
+        invokeType: B Function()
+        type: B
       staticType: B
     leftBracket: [
-    index: SimpleIdentifier
-      token: s
+    index: UnqualifiedNameExpression
+      name: s
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::test::@formalParameter::s
+        type: String
       correspondingParameter: <testLibrary>::@class::B::@method::[]=::@formalParameter::s
-      element: <testLibrary>::@function::test::@formalParameter::s
       staticType: String
     rightBracket: ]
     read: <null>
@@ -1527,23 +2563,28 @@ test(A? a, String s) {
     var node = result.findNode.directAssignment('= null');
     assertResolvedNodeText(node, r'''
 DirectAssignment
-  target: IndexAssignmentTarget
-    receiver: PropertyAccess
-      target2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::test::@formalParameter::a
+  target: ReceiverIndexAssignmentTarget
+    receiver: ReceiverPropertyExtraction
+      receiver: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::test::@formalParameter::a
+          type: A?
         staticType: A?
       operator: ?.
-      propertyName: SimpleIdentifier
-        token: b
+      name: b
+      resolution: GetterInvocationResolution
         element: <testLibrary>::@class::A::@getter::b
-        staticType: B
+        invokeType: B Function()
+        type: B
       staticType: B
     leftBracket: [
-    index: SimpleIdentifier
-      token: s
+    index: UnqualifiedNameExpression
+      name: s
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::test::@formalParameter::s
+        type: String
       correspondingParameter: <testLibrary>::@class::B::@method::[]=::@formalParameter::s
-      element: <testLibrary>::@function::test::@formalParameter::s
       staticType: String
     rightBracket: ]
     read: <null>
@@ -1610,10 +2651,9 @@ class B extends A {
     var node = result.findNode.compoundAssignment('[0] += 2');
     assertResolvedNodeText(node, r'''
 CompoundAssignment
-  target: IndexAssignmentTarget
-    receiver: SuperExpression
+  target: ReceiverIndexAssignmentTarget
+    receiver: SuperReference
       superKeyword: super
-      staticType: B
     leftBracket: [
     index: IntegerLiteral
       literal: 0
@@ -1679,7 +2719,7 @@ class A {
     var node = result.findNode.compoundAssignment('[0] += 2');
     assertResolvedNodeText(node, r'''
 CompoundAssignment
-  target: IndexAssignmentTarget
+  target: ReceiverIndexAssignmentTarget
     receiver: ThisExpression
       thisKeyword: this
       staticType: A
@@ -1747,27 +2787,30 @@ void f(int c) {
     var node = result.findNode.directAssignment('a[b] = c');
     assertResolvedNodeText(node, r'''
 DirectAssignment
-  target: IndexAssignmentTarget
-    receiver: SimpleIdentifier
-      token: a
-      element: <null>
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: InvalidNamedReadResolution
+        recoveryElement: <null>
       staticType: InvalidType
     leftBracket: [
-    index: SimpleIdentifier
-      token: b
+    index: UnqualifiedNameExpression
+      name: b
+      resolution: InvalidNamedReadResolution
+        recoveryElement: <null>
       correspondingParameter: <null>
-      element: <null>
       staticType: InvalidType
     rightBracket: ]
     read: <null>
     write: InvalidIndexWriteResolution
-      acceptedType: InvalidType
-      recovery: <null>
+      recoveryElement: <null>
   operator: =
-  value: SimpleIdentifier
-    token: c
+  value: UnqualifiedNameExpression
+    name: c
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::c
+      type: int
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::c
     staticType: int
   staticType: int
 V1: AssignmentExpression
@@ -1814,27 +2857,31 @@ void f(int a, int c) {
     var node = result.findNode.directAssignment('a[b] = c');
     assertResolvedNodeText(node, r'''
 DirectAssignment
-  target: IndexAssignmentTarget
-    receiver: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: int
       staticType: int
     leftBracket: [
-    index: SimpleIdentifier
-      token: b
+    index: UnqualifiedNameExpression
+      name: b
+      resolution: InvalidNamedReadResolution
+        recoveryElement: <null>
       correspondingParameter: <null>
-      element: <null>
       staticType: InvalidType
     rightBracket: ]
     read: <null>
     write: InvalidIndexWriteResolution
-      acceptedType: InvalidType
-      recovery: <null>
+      recoveryElement: <null>
   operator: =
-  value: SimpleIdentifier
-    token: c
+  value: UnqualifiedNameExpression
+    name: c
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::c
+      type: int
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::c
     staticType: int
   staticType: int
 V1: AssignmentExpression
@@ -1883,16 +2930,19 @@ void f(A a, int c) {
     var node = result.findNode.directAssignment('a[b] = c');
     assertResolvedNodeText(node, r'''
 DirectAssignment
-  target: IndexAssignmentTarget
-    receiver: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: A
       staticType: A
     leftBracket: [
-    index: SimpleIdentifier
-      token: b
+    index: UnqualifiedNameExpression
+      name: b
+      resolution: InvalidNamedReadResolution
+        recoveryElement: <null>
       correspondingParameter: <testLibrary>::@class::A::@method::[]=::@formalParameter::index
-      element: <null>
       staticType: InvalidType
     rightBracket: ]
     read: <null>
@@ -1901,10 +2951,12 @@ DirectAssignment
       invokeType: void Function(int, num)
       acceptedType: num
   operator: =
-  value: SimpleIdentifier
-    token: c
+  value: UnqualifiedNameExpression
+    name: c
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::c
+      type: int
     correspondingParameter: <testLibrary>::@class::A::@method::[]=::@formalParameter::_
-    element: <testLibrary>::@function::f::@formalParameter::c
     staticType: int
   staticType: int
 V1: AssignmentExpression
@@ -1964,10 +3016,11 @@ void f() {
     var node = result.findNode.singleCompoundAssignment;
     assertResolvedNodeText(node, r'''
 CompoundAssignment
-  target: IndexAssignmentTarget
-    receiver: SimpleIdentifier
-      token: a
-      element: <null>
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: InvalidNamedReadResolution
+        recoveryElement: <null>
       staticType: InvalidType
     leftBracket: [
     index: IntegerLiteral
@@ -1976,11 +3029,9 @@ CompoundAssignment
       staticType: int
     rightBracket: ]
     read: InvalidIndexReadResolution
-      type: InvalidType
-      recovery: <null>
+      recoveryElement: <null>
     write: InvalidIndexWriteResolution
-      acceptedType: InvalidType
-      recovery: <null>
+      recoveryElement: <null>
   operator: +=
   value: IntegerLiteral
     literal: 1
@@ -2033,10 +3084,10 @@ class A {
     var node = result.findNode.singleDirectAssignment;
     assertResolvedNodeText(node, r'''
 DirectAssignment
-  target: InvalidExpressionAssignmentTarget
-    expression: SuperExpression
+  target: InvalidSuperAssignmentTarget
+    superReference: SuperReference
       superKeyword: super
-      staticType: A
+    write: InvalidWriteResolution
   operator: =
   value: IntegerLiteral
     literal: 0
@@ -2071,24 +3122,44 @@ void f(int a, int b, double c) {
 }
 ''');
 
-    var node = result.findNode.assignment('= c');
+    var node = result.findNode.compoundAssignment('= c');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: BinaryOperatorInvocation
-    leftOperand: SimpleIdentifier
-      token: a
-      element: <testLibrary>::@function::f::@formalParameter::a
+CompoundAssignment
+  target: InvalidExpressionAssignmentTarget
+    expression: BinaryOperatorInvocation
+      leftOperand: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: int
+        staticType: int
+      operator: +
+      rightOperand: UnqualifiedNameExpression
+        name: b
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::b
+          type: int
+        correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+        staticType: int
+      binaryOperator: add
+      element: dart:core::@class::num::@method::+
       staticType: int
-    operator: +
-    rightOperand: SimpleIdentifier
-      token: b
-      correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
-      element: <testLibrary>::@function::f::@formalParameter::b
-      staticType: int
-    binaryOperator: add
-    element: dart:core::@class::num::@method::+
-    staticType: int
-  leftHandSide(v1): BinaryExpression
+    read: InvalidReadResolution
+    write: InvalidWriteResolution
+  operator: +=
+  value: UnqualifiedNameExpression
+    name: c
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::c
+      type: double
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: double
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: double
+  staticType: double
+V1: AssignmentExpression
+  leftHandSide: BinaryExpression
     leftOperand: SimpleIdentifier
       token: a
       element: <testLibrary>::@function::f::@formalParameter::a
@@ -2103,17 +3174,17 @@ AssignmentExpression
     staticInvokeType: num Function(num)
     staticType: int
   operator: +=
-  rightHandSide2: SimpleIdentifier
+  rightHandSide: SimpleIdentifier
     token: c
-    correspondingParameter: <null>
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     element: <testLibrary>::@function::f::@formalParameter::c
     staticType: double
   readElement: <null>
   readType: InvalidType
   writeElement: <null>
   writeType: InvalidType
-  element: <null>
-  staticType: InvalidType
+  element: dart:core::@class::num::@method::+
+  staticType: double
 ''');
   }
 
@@ -2143,6 +3214,7 @@ DirectAssignment
       binaryOperator: add
       element: dart:core::@class::num::@method::+
       staticType: int
+    write: InvalidWriteResolution
   operator: =
   value: IntegerLiteral
     literal: 3
@@ -2176,6 +3248,142 @@ V1: AssignmentExpression
 ''');
   }
 
+  test_notLValue_cascadeSection_indexInvocation() async {
+    var result = await resolveTestCodeWithDiagnostics(r'''
+class A {
+  void Function() operator [](int index) => () {};
+}
+
+void f(A a) {
+  a..[0]() = 0;
+//   ^^^^^
+// [diag.missingAssignableSelector] Missing selector such as '.identifier' or '[0]'.
+}
+''');
+
+    var node = result.findNode.singleDirectAssignment;
+    assertResolvedNodeText(node, r'''
+DirectAssignment
+  target: InvalidExpressionAssignmentTarget
+    expression: CallInvocation
+      receiver: CascadeIndexExpression
+        leftBracket: [
+        index: IntegerLiteral
+          literal: 0
+          correspondingParameter: <testLibrary>::@class::A::@method::[]::@formalParameter::index
+          staticType: int
+        rightBracket: ]
+        resolution: MethodIndexReadResolution
+          element: <testLibrary>::@class::A::@method::[]
+          invokeType: void Function() Function(int)
+          type: void Function()
+        staticType: void Function()
+      argumentList: ArgumentList
+        leftParenthesis: (
+        rightParenthesis: )
+      resolution: FunctionTypeInvocationResolution
+        invokeType: void Function()
+        type: void
+      staticType: void
+    write: InvalidWriteResolution
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: FunctionExpressionInvocation
+    function: IndexExpression
+      period: ..
+      leftBracket: [
+      index: IntegerLiteral
+        literal: 0
+        correspondingParameter: <testLibrary>::@class::A::@method::[]::@formalParameter::index
+        staticType: int
+      rightBracket: ]
+      element: <testLibrary>::@class::A::@method::[]
+      staticType: void Function()
+    argumentList: ArgumentList
+      leftParenthesis: (
+      rightParenthesis: )
+    element: <null>
+    staticInvokeType: void Function()
+    staticType: void
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: <null>
+  writeType: InvalidType
+  element: <null>
+  staticType: int
+''');
+  }
+
+  test_notLValue_cascadeSection_invocation() async {
+    var result = await resolveTestCodeWithDiagnostics(r'''
+class A {
+  void foo() {}
+}
+
+void f(A a) {
+  a..foo() = 0;
+//   ^^^^^
+// [diag.missingAssignableSelector] Missing selector such as '.identifier' or '[0]'.
+}
+''');
+
+    var node = result.findNode.singleDirectAssignment;
+    assertResolvedNodeText(node, r'''
+DirectAssignment
+  target: InvalidExpressionAssignmentTarget
+    expression: CascadeMethodInvocation
+      name: foo
+      argumentList: ArgumentList
+        leftParenthesis: (
+        rightParenthesis: )
+      resolution: ExecutableInvocationResolution
+        element: <testLibrary>::@class::A::@method::foo
+        invokeType: void Function()
+        type: void
+      staticType: void
+    write: InvalidWriteResolution
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: MethodInvocation
+    operator: ..
+    methodName: SimpleIdentifier
+      token: foo
+      element: <testLibrary>::@class::A::@method::foo
+      staticType: void Function()
+    argumentList: ArgumentList
+      leftParenthesis: (
+      rightParenthesis: )
+    staticInvokeType: void Function()
+    staticType: void
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: <null>
+  writeType: InvalidType
+  element: <null>
+  staticType: int
+''');
+  }
+
   test_notLValue_parenthesized_compound() async {
     var result = await resolveTestCodeWithDiagnostics(r'''
 void f(int a, int b, double c) {
@@ -2186,26 +3394,50 @@ void f(int a, int b, double c) {
 }
 ''');
 
-    var node = result.findNode.assignment('= c');
+    var node = result.findNode.compoundAssignment('= c');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: ParenthesizedExpression
-    leftParenthesis: (
-    expression2: BinaryOperatorInvocation
-      leftOperand: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+CompoundAssignment
+  target: InvalidExpressionAssignmentTarget
+    expression: ParenthesizedExpression
+      leftParenthesis: (
+      expression2: BinaryOperatorInvocation
+        leftOperand: UnqualifiedNameExpression
+          name: a
+          resolution: VariableReadResolution
+            element: <testLibrary>::@function::f::@formalParameter::a
+            type: int
+          staticType: int
+        operator: +
+        rightOperand: UnqualifiedNameExpression
+          name: b
+          resolution: VariableReadResolution
+            element: <testLibrary>::@function::f::@formalParameter::b
+            type: int
+          correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+          staticType: int
+        binaryOperator: add
+        element: dart:core::@class::num::@method::+
         staticType: int
-      operator: +
-      rightOperand: SimpleIdentifier
-        token: b
-        correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
-        element: <testLibrary>::@function::f::@formalParameter::b
-        staticType: int
-      binaryOperator: add
-      element: dart:core::@class::num::@method::+
+      rightParenthesis: )
       staticType: int
-    expression(v1): BinaryExpression
+    read: InvalidReadResolution
+    write: InvalidWriteResolution
+  operator: +=
+  value: UnqualifiedNameExpression
+    name: c
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::c
+      type: double
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: double
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: double
+  staticType: double
+V1: AssignmentExpression
+  leftHandSide: ParenthesizedExpression
+    leftParenthesis: (
+    expression: BinaryExpression
       leftOperand: SimpleIdentifier
         token: a
         element: <testLibrary>::@function::f::@formalParameter::a
@@ -2222,17 +3454,17 @@ AssignmentExpression
     rightParenthesis: )
     staticType: int
   operator: +=
-  rightHandSide2: SimpleIdentifier
+  rightHandSide: SimpleIdentifier
     token: c
-    correspondingParameter: <null>
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     element: <testLibrary>::@function::f::@formalParameter::c
     staticType: double
   readElement: <null>
   readType: InvalidType
   writeElement: <null>
   writeType: InvalidType
-  element: <null>
-  staticType: InvalidType
+  element: dart:core::@class::num::@method::+
+  staticType: double
 ''');
   }
 
@@ -2259,7 +3491,13 @@ PatternAssignment
     rightParenthesis: )
     matchedValueType: double
   equals: =
-  expression2: SimpleIdentifier
+  expression2: UnqualifiedNameExpression
+    name: b
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::b
+      type: double
+    staticType: double
+  expression(v1): SimpleIdentifier
     token: b
     element: <testLibrary>::@function::f::@formalParameter::b
     staticType: double
@@ -2286,9 +3524,11 @@ DirectAssignment
     expression: ParenthesizedExpression
       leftParenthesis: (
       expression2: BinaryOperatorInvocation
-        leftOperand: SimpleIdentifier
-          token: a
-          element: <testLibrary>::@function::f::@formalParameter::a
+        leftOperand: UnqualifiedNameExpression
+          name: a
+          resolution: VariableReadResolution
+            element: <testLibrary>::@function::f::@formalParameter::a
+            type: int
           staticType: int
         operator: +
         rightOperand: IntegerLiteral
@@ -2298,26 +3538,16 @@ DirectAssignment
         binaryOperator: add
         element: dart:core::@class::num::@method::+
         staticType: int
-      expression(v1): BinaryExpression
-        leftOperand: SimpleIdentifier
-          token: a
-          element: <testLibrary>::@function::f::@formalParameter::a
-          staticType: int
-        operator: +
-        rightOperand: IntegerLiteral
-          literal: 0
-          correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
-          staticType: int
-        element: dart:core::@class::num::@method::+
-        staticInvokeType: num Function(num)
-        staticType: int
       rightParenthesis: )
       staticType: int
+    write: InvalidWriteResolution
   operator: =
-  value: SimpleIdentifier
-    token: b
+  value: UnqualifiedNameExpression
+    name: b
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::b
+      type: double
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::b
     staticType: double
   staticType: double
 V1: AssignmentExpression
@@ -2363,23 +3593,41 @@ void f(num x, int y) {
 }
 ''');
 
-    var node = result.findNode.assignment('= y');
+    var node = result.findNode.compoundAssignment('= y');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PostfixIncrement
-    target: UnqualifiedNameAssignmentTarget
-      name: x
-      read: VariableReadResolution
-        element: <testLibrary>::@function::f::@formalParameter::x
-        type: num
-      write: VariableWriteResolution
-        element: <testLibrary>::@function::f::@formalParameter::x
-        acceptedType: num
-    operator: ++
-    element: dart:core::@class::num::@method::+
-    operatorResultType: num
-    staticType: num
-  leftHandSide(v1): PostfixExpression
+CompoundAssignment
+  target: InvalidExpressionAssignmentTarget
+    expression: IncrementOrDecrementExpression
+      target: UnqualifiedNameAssignmentTarget
+        name: x
+        read: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::x
+          type: num
+        write: VariableWriteResolution
+          element: <testLibrary>::@function::f::@formalParameter::x
+          acceptedType: num
+      operator: ++
+      operation: increment
+      position: postfix
+      element: dart:core::@class::num::@method::+
+      operatorResultType: num
+      staticType: num
+    read: InvalidReadResolution
+    write: InvalidWriteResolution
+  operator: +=
+  value: UnqualifiedNameExpression
+    name: y
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::y
+      type: int
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: num
+  staticType: num
+V1: AssignmentExpression
+  leftHandSide: PostfixExpression
     operand: SimpleIdentifier
       token: x
       element: <testLibrary>::@function::f::@formalParameter::x
@@ -2392,17 +3640,17 @@ AssignmentExpression
     element: dart:core::@class::num::@method::+
     staticType: num
   operator: +=
-  rightHandSide2: SimpleIdentifier
+  rightHandSide: SimpleIdentifier
     token: y
-    correspondingParameter: <null>
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     element: <testLibrary>::@function::f::@formalParameter::y
     staticType: int
   readElement: <null>
   readType: InvalidType
   writeElement: <null>
   writeType: InvalidType
-  element: <null>
-  staticType: InvalidType
+  element: dart:core::@class::num::@method::+
+  staticType: num
 ''');
   }
 
@@ -2420,7 +3668,7 @@ void f(num x, int y) {
     assertResolvedNodeText(node, r'''
 IfNullAssignment
   target: InvalidExpressionAssignmentTarget
-    expression: PostfixIncrement
+    expression: IncrementOrDecrementExpression
       target: UnqualifiedNameAssignmentTarget
         name: x
         read: VariableReadResolution
@@ -2430,14 +3678,20 @@ IfNullAssignment
           element: <testLibrary>::@function::f::@formalParameter::x
           acceptedType: num
       operator: ++
+      operation: increment
+      position: postfix
       element: dart:core::@class::num::@method::+
       operatorResultType: num
       staticType: num
+    read: InvalidReadResolution
+    write: InvalidWriteResolution
   operator: ??=
-  value: SimpleIdentifier
-    token: y
+  value: UnqualifiedNameExpression
+    name: y
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::y
+      type: int
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::y
     staticType: int
   staticType: num
 V1: AssignmentExpression
@@ -2482,7 +3736,7 @@ void f(num x, int y) {
     assertResolvedNodeText(node, r'''
 DirectAssignment
   target: InvalidExpressionAssignmentTarget
-    expression: PostfixIncrement
+    expression: IncrementOrDecrementExpression
       target: UnqualifiedNameAssignmentTarget
         name: x
         read: VariableReadResolution
@@ -2492,14 +3746,19 @@ DirectAssignment
           element: <testLibrary>::@function::f::@formalParameter::x
           acceptedType: num
       operator: ++
+      operation: increment
+      position: postfix
       element: dart:core::@class::num::@method::+
       operatorResultType: num
       staticType: num
+    write: InvalidWriteResolution
   operator: =
-  value: SimpleIdentifier
-    token: y
+  value: UnqualifiedNameExpression
+    name: y
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::y
+      type: int
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::y
     staticType: int
   staticType: int
 V1: AssignmentExpression
@@ -2540,23 +3799,41 @@ void f(num x, int y) {
 }
 ''');
 
-    var node = result.findNode.assignment('= y');
+    var node = result.findNode.compoundAssignment('= y');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PrefixIncrement
-    operator: ++
-    target: UnqualifiedNameAssignmentTarget
-      name: x
-      read: VariableReadResolution
-        element: <testLibrary>::@function::f::@formalParameter::x
-        type: num
-      write: VariableWriteResolution
-        element: <testLibrary>::@function::f::@formalParameter::x
-        acceptedType: num
-    element: dart:core::@class::num::@method::+
-    operatorResultType: num
-    staticType: num
-  leftHandSide(v1): PrefixExpression
+CompoundAssignment
+  target: InvalidExpressionAssignmentTarget
+    expression: IncrementOrDecrementExpression
+      operator: ++
+      target: UnqualifiedNameAssignmentTarget
+        name: x
+        read: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::x
+          type: num
+        write: VariableWriteResolution
+          element: <testLibrary>::@function::f::@formalParameter::x
+          acceptedType: num
+      operation: increment
+      position: prefix
+      element: dart:core::@class::num::@method::+
+      operatorResultType: num
+      staticType: num
+    read: InvalidReadResolution
+    write: InvalidWriteResolution
+  operator: +=
+  value: UnqualifiedNameExpression
+    name: y
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::y
+      type: int
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: num
+  staticType: num
+V1: AssignmentExpression
+  leftHandSide: PrefixExpression
     operator: ++
     operand: SimpleIdentifier
       token: x
@@ -2569,17 +3846,17 @@ AssignmentExpression
     element: dart:core::@class::num::@method::+
     staticType: num
   operator: +=
-  rightHandSide2: SimpleIdentifier
+  rightHandSide: SimpleIdentifier
     token: y
-    correspondingParameter: <null>
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     element: <testLibrary>::@function::f::@formalParameter::y
     staticType: int
   readElement: <null>
   readType: InvalidType
   writeElement: <null>
   writeType: InvalidType
-  element: <null>
-  staticType: InvalidType
+  element: dart:core::@class::num::@method::+
+  staticType: num
 ''');
   }
 
@@ -2597,7 +3874,7 @@ void f(num x, int y) {
     assertResolvedNodeText(node, r'''
 IfNullAssignment
   target: InvalidExpressionAssignmentTarget
-    expression: PrefixIncrement
+    expression: IncrementOrDecrementExpression
       operator: ++
       target: UnqualifiedNameAssignmentTarget
         name: x
@@ -2607,14 +3884,20 @@ IfNullAssignment
         write: VariableWriteResolution
           element: <testLibrary>::@function::f::@formalParameter::x
           acceptedType: num
+      operation: increment
+      position: prefix
       element: dart:core::@class::num::@method::+
       operatorResultType: num
       staticType: num
+    read: InvalidReadResolution
+    write: InvalidWriteResolution
   operator: ??=
-  value: SimpleIdentifier
-    token: y
+  value: UnqualifiedNameExpression
+    name: y
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::y
+      type: int
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::y
     staticType: int
   staticType: num
 V1: AssignmentExpression
@@ -2659,7 +3942,7 @@ void f(num x, int y) {
     assertResolvedNodeText(node, r'''
 DirectAssignment
   target: InvalidExpressionAssignmentTarget
-    expression: PrefixIncrement
+    expression: IncrementOrDecrementExpression
       operator: ++
       target: UnqualifiedNameAssignmentTarget
         name: x
@@ -2669,14 +3952,19 @@ DirectAssignment
         write: VariableWriteResolution
           element: <testLibrary>::@function::f::@formalParameter::x
           acceptedType: num
+      operation: increment
+      position: prefix
       element: dart:core::@class::num::@method::+
       operatorResultType: num
       staticType: num
+    write: InvalidWriteResolution
   operator: =
-  value: SimpleIdentifier
-    token: y
+  value: UnqualifiedNameExpression
+    name: y
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::y
+      type: int
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::y
     staticType: int
   staticType: int
 V1: AssignmentExpression
@@ -2727,12 +4015,9 @@ DirectAssignment
     name: C
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: multiplyDefinedElement
-          package:test/a.dart::@class::C
-          package:test/b.dart::@class::C
-      recovery: <null>
+      recoveryElement: multiplyDefinedElement
+        package:test/a.dart::@class::C
+        package:test/b.dart::@class::C
   operator: =
   value: IntegerLiteral
     literal: 0
@@ -2778,10 +4063,7 @@ DirectAssignment
     name: C
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibrary>::@class::C
-      recovery: <null>
+      recoveryElement: <testLibrary>::@class::C
   operator: =
   value: IntegerLiteral
     literal: 0
@@ -2827,16 +4109,16 @@ IfNullAssignment
       element: <testLibrary>::@function::g::@formalParameter::a
       acceptedType: int?
   operator: ??=
-  value: MethodInvocation
-    methodName: SimpleIdentifier
-      token: f
-      element: <testLibrary>::@function::f
-      staticType: T Function<T>()
+  value: UnqualifiedFunctionInvocation
+    name: f
     argumentList: ArgumentList
       leftParenthesis: (
       rightParenthesis: )
+    resolution: ExecutableInvocationResolution
+      element: <testLibrary>::@function::f
+      invokeType: int? Function()
+      type: int?
     correspondingParameter: <null>
-    staticInvokeType: int? Function()
     staticType: int?
     typeArgumentTypes
       int?
@@ -2881,10 +4163,36 @@ void f(A a) {
 }
 ''');
 
-    var node = result.findNode.assignment('x += 2');
+    var node = result.findNode.compoundAssignment('x += 2');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PrefixedIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: A
+      staticType: A
+    operator: .
+    name: x
+    read: GetterInvocationResolution
+      element: <testLibrary>::@class::A::@getter::x
+      invokeType: int Function()
+      type: int
+    write: SetterInvocationResolution
+      element: <testLibrary>::@class::A::@setter::x
+      acceptedType: num
+  operator: +=
+  value: IntegerLiteral
+    literal: 2
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PrefixedIdentifier
     prefix: SimpleIdentifier
       token: a
       element: <testLibrary>::@function::f::@formalParameter::a
@@ -2897,7 +4205,7 @@ AssignmentExpression
     element: <null>
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 2
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     staticType: int
@@ -2922,10 +4230,33 @@ void f(A a) {
 }
 ''');
 
-    var node = result.findNode.assignment('x ??= 2');
+    var node = result.findNode.ifNullAssignment('x ??= 2');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PrefixedIdentifier
+IfNullAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: A
+      staticType: A
+    operator: .
+    name: x
+    read: GetterInvocationResolution
+      element: <testLibrary>::@class::A::@getter::x
+      invokeType: int? Function()
+      type: int?
+    write: SetterInvocationResolution
+      element: <testLibrary>::@class::A::@setter::x
+      acceptedType: num?
+  operator: ??=
+  value: IntegerLiteral
+    literal: 2
+    correspondingParameter: <testLibrary>::@class::A::@setter::x::@formalParameter::_
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PrefixedIdentifier
     prefix: SimpleIdentifier
       token: a
       element: <testLibrary>::@function::f::@formalParameter::a
@@ -2938,9 +4269,9 @@ AssignmentExpression
     element: <null>
     staticType: null
   operator: ??=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 2
-    correspondingParameter: <null>
+    correspondingParameter: <testLibrary>::@class::A::@setter::x::@formalParameter::_
     staticType: int
   readElement: <testLibrary>::@class::A::@getter::x
   readType: int?
@@ -2962,10 +4293,30 @@ void f(A a) {
 }
 ''');
 
-    var node = result.findNode.assignment('x = 2');
+    var node = result.findNode.directAssignment('x = 2');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PrefixedIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: A
+      staticType: A
+    operator: .
+    name: x
+    read: <null>
+    write: SetterInvocationResolution
+      element: <testLibrary>::@class::A::@setter::x
+      acceptedType: num
+  operator: =
+  value: IntegerLiteral
+    literal: 2
+    correspondingParameter: <testLibrary>::@class::A::@setter::x::@formalParameter::_
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PrefixedIdentifier
     prefix: SimpleIdentifier
       token: a
       element: <testLibrary>::@function::f::@formalParameter::a
@@ -2978,7 +4329,7 @@ AssignmentExpression
     element: <null>
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 2
     correspondingParameter: <testLibrary>::@class::A::@setter::x::@formalParameter::_
     staticType: int
@@ -3004,10 +4355,29 @@ void f(A a) {
 }
 ''');
 
-    var node = result.findNode.assignment('x = 2');
+    var node = result.findNode.directAssignment('x = 2');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PrefixedIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: A
+      staticType: A
+    operator: .
+    name: x
+    read: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <testLibrary>::@class::A::@getter::x
+  operator: =
+  value: IntegerLiteral
+    literal: 2
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PrefixedIdentifier
     prefix: SimpleIdentifier
       token: a
       element: <testLibrary>::@function::f::@formalParameter::a
@@ -3020,7 +4390,7 @@ AssignmentExpression
     element: <null>
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 2
     correspondingParameter: <null>
     staticType: int
@@ -3044,10 +4414,27 @@ void f() {
 }
 ''');
 
-    var node = result.findNode.assignment('x = 2');
+    var node = result.findNode.directAssignment('x = 2');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PrefixedIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: StaticQualifier
+      name: A
+      element: <testLibrary>::@class::A
+    operator: .
+    name: x
+    read: <null>
+    write: SetterInvocationResolution
+      element: <testLibrary>::@class::A::@setter::x
+      acceptedType: num
+  operator: =
+  value: IntegerLiteral
+    literal: 2
+    correspondingParameter: <testLibrary>::@class::A::@setter::x::@formalParameter::_
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PrefixedIdentifier
     prefix: SimpleIdentifier
       token: A
       element: <testLibrary>::@class::A
@@ -3060,7 +4447,7 @@ AssignmentExpression
     element: <null>
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 2
     correspondingParameter: <testLibrary>::@class::A::@setter::x::@formalParameter::_
     staticType: int
@@ -3086,10 +4473,26 @@ void f() {
 }
 ''');
 
-    var node = result.findNode.assignment('x = 2');
+    var node = result.findNode.directAssignment('x = 2');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PrefixedIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: StaticQualifier
+      name: A
+      element: <testLibrary>::@class::A
+    operator: .
+    name: x
+    read: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <testLibrary>::@class::A::@getter::x
+  operator: =
+  value: IntegerLiteral
+    literal: 2
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PrefixedIdentifier
     prefix: SimpleIdentifier
       token: A
       element: <testLibrary>::@class::A
@@ -3102,7 +4505,7 @@ AssignmentExpression
     element: <null>
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 2
     correspondingParameter: <null>
     staticType: int
@@ -3128,10 +4531,33 @@ void f() {
 }
 ''');
 
-    var node = result.findNode.assignment('x += 2');
+    var node = result.findNode.compoundAssignment('x += 2');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PrefixedIdentifier
+CompoundAssignment
+  target: ImportPrefixedAssignmentTarget
+    importPrefix: ImportPrefixReference
+      name: p
+      period: .
+      element: <testLibraryFragment>::@prefix::p
+    name: x
+    read: GetterInvocationResolution
+      element: package:test/a.dart::@getter::x
+      invokeType: int Function()
+      type: int
+    write: SetterInvocationResolution
+      element: package:test/a.dart::@setter::x
+      acceptedType: num
+  operator: +=
+  value: IntegerLiteral
+    literal: 2
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PrefixedIdentifier
     prefix: SimpleIdentifier
       token: p
       element: <testLibraryFragment>::@prefix::p
@@ -3144,7 +4570,7 @@ AssignmentExpression
     element: <null>
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 2
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     staticType: int
@@ -3171,10 +4597,33 @@ void f() {
 }
 ''');
 
-    var node = result.findNode.assignment('x += 2');
+    var node = result.findNode.compoundAssignment('x += 2');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PrefixedIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: StaticQualifier
+      name: B
+      element: <testLibrary>::@typeAlias::B
+    operator: .
+    name: x
+    read: GetterInvocationResolution
+      element: <testLibrary>::@class::A::@getter::x
+      invokeType: int Function()
+      type: int
+    write: SetterInvocationResolution
+      element: <testLibrary>::@class::A::@setter::x
+      acceptedType: int
+  operator: +=
+  value: IntegerLiteral
+    literal: 2
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PrefixedIdentifier
     prefix: SimpleIdentifier
       token: B
       element: <testLibrary>::@typeAlias::B
@@ -3187,7 +4636,7 @@ AssignmentExpression
     element: <null>
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 2
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     staticType: int
@@ -3209,10 +4658,31 @@ void f(int c) {
 }
 ''');
 
-    var node = result.findNode.assignment('a.b = c');
+    var node = result.findNode.directAssignment('a.b = c');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PrefixedIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: InvalidNamedReadResolution
+        recoveryElement: <null>
+      staticType: InvalidType
+    operator: .
+    name: b
+    read: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: =
+  value: UnqualifiedNameExpression
+    name: c
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::c
+      type: int
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PrefixedIdentifier
     prefix: SimpleIdentifier
       token: a
       element: <null>
@@ -3225,7 +4695,7 @@ AssignmentExpression
     element: <null>
     staticType: null
   operator: =
-  rightHandSide2: SimpleIdentifier
+  rightHandSide: SimpleIdentifier
     token: c
     correspondingParameter: <null>
     element: <testLibrary>::@function::f::@formalParameter::c
@@ -3249,10 +4719,36 @@ void f(int a, int c) {
 }
 ''');
 
-    var node = result.findNode.assignment('a.b += c');
+    var node = result.findNode.compoundAssignment('a.b += c');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PrefixedIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: int
+      staticType: int
+    operator: .
+    name: b
+    read: InvalidNamedReadResolution
+      recoveryElement: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: +=
+  value: UnqualifiedNameExpression
+    name: c
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::c
+      type: int
+    correspondingParameter: <null>
+    staticType: int
+  binaryOperator: add
+  element: <null>
+  operatorResultType: InvalidType
+  staticType: InvalidType
+V1: AssignmentExpression
+  leftHandSide: PrefixedIdentifier
     prefix: SimpleIdentifier
       token: a
       element: <testLibrary>::@function::f::@formalParameter::a
@@ -3265,7 +4761,7 @@ AssignmentExpression
     element: <null>
     staticType: null
   operator: +=
-  rightHandSide2: SimpleIdentifier
+  rightHandSide: SimpleIdentifier
     token: c
     correspondingParameter: <null>
     element: <testLibrary>::@function::f::@formalParameter::c
@@ -3295,7 +4791,7 @@ void f(A a) {
     assertResolvedNodeText(node, r'''
 CompoundAssignment
   target: CascadePropertyAssignmentTarget
-    propertyName: x
+    name: x
     read: GetterInvocationResolution
       element: <testLibrary>::@class::A::@getter::x
       invokeType: int Function()
@@ -3349,7 +4845,7 @@ void f(A a) {
     assertResolvedNodeText(node, r'''
 DirectAssignment
   target: CascadePropertyAssignmentTarget
-    propertyName: x
+    name: x
     read: <null>
     write: SetterInvocationResolution
       element: <testLibrary>::@class::A::@setter::x
@@ -3398,7 +4894,7 @@ void f(A a) {
     assertResolvedNodeText(node, r'''
 IfNullAssignment
   target: CascadePropertyAssignmentTarget
-    propertyName: x
+    name: x
     read: GetterInvocationResolution
       element: <testLibrary>::@class::A::@getter::x
       invokeType: int? Function()
@@ -3447,14 +4943,16 @@ DirectAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: dynamic
         staticType: dynamic
       rightParenthesis: )
       staticType: dynamic
     operator: .
-    propertyName: x
+    name: x
     read: <null>
     write: DynamicPropertyWriteResolution
       acceptedType: dynamic
@@ -3508,9 +5006,35 @@ main() {
 }
 ''');
 
-    var node = result.findNode.assignment('x = 1');
+    var node = result.findNode.directAssignment('x = 1');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: ConstructorInvocation
+      keyword: new
+      constructorReference: ConstructorReference2
+        typeReference: ConstructorTypeReference
+          name: B
+          element: <testLibrary>::@class::B
+          type: B
+        element: <testLibrary>::@class::B::@constructor::new
+      argumentList: ArgumentList
+        leftParenthesis: (
+        rightParenthesis: )
+      staticType: B
+    operator: .
+    name: x
+    read: <null>
+    write: SetterInvocationResolution
+      element: <testLibrary>::@class::A::@setter::x
+      acceptedType: int
+  operator: =
+  value: IntegerLiteral
+    literal: 1
+    correspondingParameter: <testLibrary>::@class::A::@setter::x::@formalParameter::value
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
   leftHandSide: PropertyAccess
     target: InstanceCreationExpression
       keyword: new
@@ -3564,10 +5088,12 @@ void f(A a) {
     assertResolvedNodeText(node, r'''
 CompoundAssignment
   target: ReceiverPropertyAssignmentTarget
-    receiver: IndexExpression2
-      receiver: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+    receiver: ReceiverIndexExpression
+      receiver: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: A
         staticType: A
       leftBracket: [
       index: IntegerLiteral
@@ -3581,7 +5107,7 @@ CompoundAssignment
         type: B
       staticType: B
     operator: .
-    propertyName: x
+    name: x
     read: GetterInvocationResolution
       element: <testLibrary>::@class::B::@getter::x
       invokeType: int Function()
@@ -3651,14 +5177,16 @@ CompoundAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: A
         staticType: A
       rightParenthesis: )
       staticType: A
     operator: .
-    propertyName: x
+    name: x
     read: GetterInvocationResolution
       element: <testLibrary>::@class::A::@getter::x
       invokeType: int Function()
@@ -3731,14 +5259,16 @@ CompoundAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: c
-        element: <testLibrary>::@function::f::@formalParameter::c
+      expression2: UnqualifiedNameExpression
+        name: c
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::c
+          type: C
         staticType: C
       rightParenthesis: )
       staticType: C
     operator: .
-    propertyName: x
+    name: x
     read: GetterInvocationResolution
       element: <testLibrary>::@mixin::M2::@getter::x
       invokeType: int Function()
@@ -3803,14 +5333,16 @@ IfNullAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: A
         staticType: A
       rightParenthesis: )
       staticType: A
     operator: .
-    propertyName: x
+    name: x
     read: GetterInvocationResolution
       element: <testLibrary>::@class::A::@getter::x
       invokeType: int? Function()
@@ -3871,14 +5403,16 @@ DirectAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: A
         staticType: A
       rightParenthesis: )
       staticType: A
     operator: .
-    propertyName: x
+    name: x
     read: <null>
     write: SetterInvocationResolution
       element: <testLibrary>::@class::A::@setter::x
@@ -3936,14 +5470,16 @@ DirectAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: Never
         staticType: Never
       rightParenthesis: )
       staticType: Never
     operator: .
-    propertyName: x
+    name: x
     read: <null>
     write: <null>
   operator: =
@@ -3995,12 +5531,40 @@ test(A? a) {
 }
 ''');
 
-    var node = result.findNode.assignment('= 0');
+    var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: PropertyAccess
-      target2: SimpleIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: ReceiverPropertyExtraction
+      receiver: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::test::@formalParameter::a
+          type: A?
+        staticType: A?
+      operator: ?.
+      name: b
+      resolution: GetterInvocationResolution
+        element: <testLibrary>::@class::A::@getter::b
+        invokeType: B Function()
+        type: B
+      staticType: B
+    operator: .
+    name: setter
+    read: <null>
+    write: SetterInvocationResolution
+      element: <testLibrary>::@class::B::@setter::setter
+      acceptedType: int
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <testLibrary>::@class::B::@setter::setter::@formalParameter::i
+    staticType: int
+  staticType: int?
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: PropertyAccess
+      target: SimpleIdentifier
         token: a
         element: <testLibrary>::@function::test::@formalParameter::a
         staticType: A?
@@ -4017,7 +5581,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <testLibrary>::@class::B::@setter::setter::@formalParameter::i
     staticType: int
@@ -4045,12 +5609,40 @@ test(A? a) {
 }
 ''');
 
-    var node = result.findNode.assignment('= null');
+    var node = result.findNode.directAssignment('= null');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: PropertyAccess
-      target2: SimpleIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: ReceiverPropertyExtraction
+      receiver: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::test::@formalParameter::a
+          type: A?
+        staticType: A?
+      operator: ?.
+      name: b
+      resolution: GetterInvocationResolution
+        element: <testLibrary>::@class::A::@getter::b
+        invokeType: B Function()
+        type: B
+      staticType: B
+    operator: .
+    name: setter
+    read: <null>
+    write: SetterInvocationResolution
+      element: <testLibrary>::@class::B::@setter::setter
+      acceptedType: int
+  operator: =
+  value: NullLiteral
+    literal: null
+    correspondingParameter: <testLibrary>::@class::B::@setter::setter::@formalParameter::i
+    staticType: Null
+  staticType: Null
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: PropertyAccess
+      target: SimpleIdentifier
         token: a
         element: <testLibrary>::@function::test::@formalParameter::a
         staticType: A?
@@ -4067,7 +5659,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: =
-  rightHandSide2: NullLiteral
+  rightHandSide: NullLiteral
     literal: null
     correspondingParameter: <testLibrary>::@class::B::@setter::setter::@formalParameter::i
     staticType: Null
@@ -4099,23 +5691,22 @@ CompoundAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: A
         staticType: A
       rightParenthesis: )
       staticType: A
     operator: .
-    propertyName: x
+    name: x
     read: GetterInvocationResolution
       element: <testLibrary>::@class::A::@getter::x
       invokeType: int Function()
       type: int
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibrary>::@class::A::@getter::x
-      recovery: <null>
+      recoveryElement: <testLibrary>::@class::A::@getter::x
   operator: +=
   value: IntegerLiteral
     literal: 2
@@ -4174,19 +5765,18 @@ CompoundAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: A
         staticType: A
       rightParenthesis: )
       staticType: A
     operator: .
-    propertyName: x
+    name: x
     read: InvalidNamedReadResolution
-      type: InvalidType
-      candidates
-        candidate: <testLibrary>::@class::A::@setter::x
-      recovery: <null>
+      recoveryElement: <testLibrary>::@class::A::@setter::x
     write: SetterInvocationResolution
       element: <testLibrary>::@class::A::@setter::x
       acceptedType: int
@@ -4242,14 +5832,16 @@ CompoundAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: dynamic
         staticType: dynamic
       rightParenthesis: )
       staticType: dynamic
     operator: .
-    propertyName: x
+    name: x
     read: DynamicPropertyReadResolution
       type: dynamic
     write: DynamicPropertyWriteResolution
@@ -4306,14 +5898,16 @@ IfNullAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: dynamic
         staticType: dynamic
       rightParenthesis: )
       staticType: dynamic
     operator: .
-    propertyName: x
+    name: x
     read: DynamicPropertyReadResolution
       type: dynamic
     write: DynamicPropertyWriteResolution
@@ -4370,21 +5964,21 @@ IfNullAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: void Function()
         staticType: void Function()
       rightParenthesis: )
       staticType: void Function()
     operator: .
-    propertyName: call
+    name: call
     read: FunctionCallTearOffResolution
       type: void Function()
       associatedFunctionType: void Function()
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-      recovery: <null>
+      recoveryElement: <null>
   operator: ??=
   value: FunctionExpression
     parameters: FormalParameterList
@@ -4461,22 +6055,21 @@ IfNullAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: A
         staticType: A
       rightParenthesis: )
       staticType: A
     operator: .
-    propertyName: foo
+    name: foo
     read: ExecutableTearOffResolution
       element: <testLibrary>::@class::A::@method::foo
       type: void Function()
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibrary>::@class::A::@method::foo
-      recovery: <null>
+      recoveryElement: <testLibrary>::@class::A::@method::foo
   operator: ??=
   value: FunctionExpression
     parameters: FormalParameterList
@@ -4548,26 +6141,25 @@ IfNullAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: A<int>
         staticType: A<int>
       rightParenthesis: )
       staticType: A<int>
     operator: .
-    propertyName: foo
+    name: foo
     read: ExecutableTearOffResolution
       element: SubstitutedMethodElementImpl
         baseElement: <testLibrary>::@class::A::@method::foo
         substitution: {T: int}
       type: void Function(int)
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: SubstitutedMethodElementImpl
-          baseElement: <testLibrary>::@class::A::@method::foo
-          substitution: {T: int}
-      recovery: <null>
+      recoveryElement: SubstitutedMethodElementImpl
+        baseElement: <testLibrary>::@class::A::@method::foo
+        substitution: {T: int}
   operator: ??=
   value: IntegerLiteral
     literal: 0
@@ -4625,14 +6217,16 @@ CompoundAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: Never
         staticType: Never
       rightParenthesis: )
       staticType: Never
     operator: .
-    propertyName: x
+    name: x
     read: <null>
     write: <null>
   operator: +=
@@ -4698,14 +6292,16 @@ DirectAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: A?
         staticType: A?
       rightParenthesis: )
       staticType: A?
     operator: ?.
-    propertyName: x
+    name: x
     read: <null>
     write: SetterInvocationResolution
       element: <testLibrary>::@class::A::@setter::x
@@ -4751,14 +6347,16 @@ CompoundAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: A?
         staticType: A?
       rightParenthesis: )
       staticType: A?
     operator: ?.
-    propertyName: x
+    name: x
     read: GetterInvocationResolution
       element: <testLibrary>::@class::A::@getter::x
       invokeType: num Function()
@@ -4810,14 +6408,16 @@ IfNullAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: b
-        element: <testLibrary>::@function::f::@formalParameter::b
+      expression2: UnqualifiedNameExpression
+        name: b
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::b
+          type: B?
         staticType: B?
       rightParenthesis: )
       staticType: B?
     operator: ?.
-    propertyName: x
+    name: x
     read: GetterInvocationResolution
       element: <testLibrary>::@class::B::@getter::x
       invokeType: num? Function()
@@ -4876,14 +6476,16 @@ DirectAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: Null
         staticType: Null
       rightParenthesis: )
       staticType: Null
     operator: ?.
-    propertyName: x
+    name: x
     read: <null>
     write: <null>
   operator: =
@@ -4927,14 +6529,16 @@ CompoundAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: Null
         staticType: Null
       rightParenthesis: )
       staticType: Null
     operator: ?.
-    propertyName: x
+    name: x
     read: <null>
     write: <null>
   operator: +=
@@ -4981,14 +6585,16 @@ IfNullAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: Null
         staticType: Null
       rightParenthesis: )
       staticType: Null
     operator: ?.
-    propertyName: x
+    name: x
     read: <null>
     write: <null>
   operator: ??=
@@ -5049,21 +6655,23 @@ DirectAssignment
     receiver: ReceiverPropertyExtraction
       receiver: ParenthesizedExpression
         leftParenthesis: (
-        expression2: SimpleIdentifier
-          token: a
-          element: <testLibrary>::@function::f::@formalParameter::a
+        expression2: UnqualifiedNameExpression
+          name: a
+          resolution: VariableReadResolution
+            element: <testLibrary>::@function::f::@formalParameter::a
+            type: A
           staticType: A
         rightParenthesis: )
         staticType: A
       operator: .
-      propertyName: x
+      name: x
       resolution: GetterInvocationResolution
         element: <testLibrary>::@class::A::@getter::x
         invokeType: B Function()
         type: B
       staticType: B
     operator: .
-    propertyName: y
+    name: y
     read: <null>
     write: SetterInvocationResolution
       element: <testLibrary>::@class::B::@setter::y
@@ -5130,20 +6738,20 @@ IfNullAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: r
-        element: <testLibrary>::@function::f::@formalParameter::r
+      expression2: UnqualifiedNameExpression
+        name: r
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::r
+          type: ({int x})
         staticType: ({int x})
       rightParenthesis: )
       staticType: ({int x})
     operator: .
-    propertyName: x
+    name: x
     read: RecordFieldReadResolution
       type: int
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-      recovery: <null>
+      recoveryElement: <null>
   operator: ??=
   value: IntegerLiteral
     literal: 0
@@ -5196,27 +6804,27 @@ CompoundAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: int
         staticType: int
       rightParenthesis: )
       staticType: int
     operator: .
-    propertyName: b
+    name: b
     read: InvalidNamedReadResolution
-      type: InvalidType
-      candidates
-      recovery: <null>
+      recoveryElement: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-      recovery: <null>
+      recoveryElement: <null>
   operator: +=
-  value: SimpleIdentifier
-    token: c
+  value: UnqualifiedNameExpression
+    name: c
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::c
+      type: int
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::c
     staticType: int
   binaryOperator: add
   element: <null>
@@ -5267,11 +6875,34 @@ void f(({int bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('+= 0');
+    var node = result.findNode.compoundAssignment('+= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({int bar})
+      staticType: ({int bar})
+    operator: .
+    name: foo
+    read: InvalidNamedReadResolution
+      recoveryElement: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: +=
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  binaryOperator: add
+  element: <null>
+  operatorResultType: InvalidType
+  staticType: InvalidType
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({int bar})
@@ -5282,7 +6913,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
@@ -5308,11 +6939,30 @@ void f(({int bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('= 0');
+    var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({int bar})
+      staticType: ({int bar})
+    operator: .
+    name: foo
+    read: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({int bar})
@@ -5323,7 +6973,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
@@ -5353,11 +7003,35 @@ void f(({int bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('+= 0');
+    var node = result.findNode.compoundAssignment('+= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({int bar})
+      staticType: ({int bar})
+    operator: .
+    name: foo
+    read: InvalidNamedReadResolution
+      recoveryElement: <testLibrary>::@extension::E::@setter::foo
+    write: SetterInvocationResolution
+      element: <testLibrary>::@extension::E::@setter::foo
+      acceptedType: int
+  operator: +=
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  binaryOperator: add
+  element: <null>
+  operatorResultType: InvalidType
+  staticType: InvalidType
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({int bar})
@@ -5368,11 +7042,11 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
-  readElement: <testLibrary>::@extension::E::@setter::foo
+  readElement: <null>
   readType: InvalidType
   writeElement: <testLibrary>::@extension::E::@setter::foo
   writeType: int
@@ -5396,11 +7070,31 @@ void f(({int bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('= 0');
+    var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({int bar})
+      staticType: ({int bar})
+    operator: .
+    name: foo
+    read: <null>
+    write: SetterInvocationResolution
+      element: <testLibrary>::@extension::E::@setter::foo
+      acceptedType: int
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <testLibrary>::@extension::E::@setter::foo::@formalParameter::_
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({int bar})
@@ -5411,7 +7105,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <testLibrary>::@extension::E::@setter::foo::@formalParameter::_
     staticType: int
@@ -5441,11 +7135,36 @@ void f(({int bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('+= 0');
+    var node = result.findNode.compoundAssignment('+= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({int bar})
+      staticType: ({int bar})
+    operator: .
+    name: foo
+    read: GetterInvocationResolution
+      element: <testLibrary>::@extension::E::@getter::foo
+      invokeType: int Function()
+      type: int
+    write: InvalidNamedWriteResolution
+      recoveryElement: <testLibrary>::@extension::E::@getter::foo
+  operator: +=
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({int bar})
@@ -5456,7 +7175,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     staticType: int
@@ -5486,11 +7205,30 @@ void f(({int bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('= 0');
+    var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({int bar})
+      staticType: ({int bar})
+    operator: .
+    name: foo
+    read: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <testLibrary>::@extension::E::@getter::foo
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({int bar})
@@ -5501,7 +7239,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
@@ -5530,11 +7268,37 @@ void f(({int bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('+= 0');
+    var node = result.findNode.compoundAssignment('+= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({int bar})
+      staticType: ({int bar})
+    operator: .
+    name: foo
+    read: GetterInvocationResolution
+      element: <testLibrary>::@extension::E::@getter::foo
+      invokeType: int Function()
+      type: int
+    write: SetterInvocationResolution
+      element: <testLibrary>::@extension::E::@setter::foo
+      acceptedType: int
+  operator: +=
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({int bar})
@@ -5545,7 +7309,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     staticType: int
@@ -5574,11 +7338,31 @@ void f(({int bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('= 0');
+    var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({int bar})
+      staticType: ({int bar})
+    operator: .
+    name: foo
+    read: <null>
+    write: SetterInvocationResolution
+      element: <testLibrary>::@extension::E::@setter::foo
+      acceptedType: int
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <testLibrary>::@extension::E::@setter::foo::@formalParameter::_
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({int bar})
@@ -5589,7 +7373,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <testLibrary>::@extension::E::@setter::foo::@formalParameter::_
     staticType: int
@@ -5615,11 +7399,34 @@ void f(({int foo, String bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('+= 0');
+    var node = result.findNode.compoundAssignment('+= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({String bar, int foo})
+      staticType: ({String bar, int foo})
+    operator: .
+    name: foo
+    read: RecordFieldReadResolution
+      type: int
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: +=
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({String bar, int foo})
@@ -5630,7 +7437,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     staticType: int
@@ -5656,11 +7463,30 @@ void f(({int foo, String bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('= 0');
+    var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({String bar, int foo})
+      staticType: ({String bar, int foo})
+    operator: .
+    name: foo
+    read: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({String bar, int foo})
@@ -5671,7 +7497,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
@@ -5701,11 +7527,34 @@ void f(({int foo, String bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('+= 0');
+    var node = result.findNode.compoundAssignment('+= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({String bar, int foo})
+      staticType: ({String bar, int foo})
+    operator: .
+    name: foo
+    read: RecordFieldReadResolution
+      type: int
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: +=
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({String bar, int foo})
@@ -5716,7 +7565,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     staticType: int
@@ -5746,11 +7595,30 @@ void f(({int foo, String bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('= 0');
+    var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({String bar, int foo})
+      staticType: ({String bar, int foo})
+    operator: .
+    name: foo
+    read: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({String bar, int foo})
@@ -5761,7 +7629,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
@@ -5791,11 +7659,34 @@ void f(({int foo, String bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('+= 0');
+    var node = result.findNode.compoundAssignment('+= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({String bar, int foo})
+      staticType: ({String bar, int foo})
+    operator: .
+    name: foo
+    read: RecordFieldReadResolution
+      type: int
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: +=
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({String bar, int foo})
@@ -5806,7 +7697,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     staticType: int
@@ -5836,11 +7727,30 @@ void f(({int foo, String bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('= 0');
+    var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({String bar, int foo})
+      staticType: ({String bar, int foo})
+    operator: .
+    name: foo
+    read: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({String bar, int foo})
@@ -5851,7 +7761,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
@@ -5882,11 +7792,34 @@ void f(({int foo, String bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('+= 0');
+    var node = result.findNode.compoundAssignment('+= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({String bar, int foo})
+      staticType: ({String bar, int foo})
+    operator: .
+    name: foo
+    read: RecordFieldReadResolution
+      type: int
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: +=
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({String bar, int foo})
@@ -5897,7 +7830,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     staticType: int
@@ -5928,11 +7861,30 @@ void f(({int foo, String bar}) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('= 0');
+    var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: ({String bar, int foo})
+      staticType: ({String bar, int foo})
+    operator: .
+    name: foo
+    read: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: ({String bar, int foo})
@@ -5943,7 +7895,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
@@ -5970,11 +7922,34 @@ void f((int, String) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('+= 0');
+    var node = result.findNode.compoundAssignment('+= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: (int, String)
+      staticType: (int, String)
+    operator: .
+    name: $4
+    read: InvalidNamedReadResolution
+      recoveryElement: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: +=
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  binaryOperator: add
+  element: <null>
+  operatorResultType: InvalidType
+  staticType: InvalidType
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: (int, String)
@@ -5985,7 +7960,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
@@ -6011,11 +7986,30 @@ void f((int, String) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('= 0');
+    var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: (int, String)
+      staticType: (int, String)
+    operator: .
+    name: $4
+    read: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: (int, String)
@@ -6026,7 +8020,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
@@ -6056,11 +8050,36 @@ void f((int, String) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('+= 0');
+    var node = result.findNode.compoundAssignment('+= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: (int, String)
+      staticType: (int, String)
+    operator: .
+    name: $3
+    read: GetterInvocationResolution
+      element: <testLibrary>::@extension::E::@getter::$3
+      invokeType: int Function()
+      type: int
+    write: InvalidNamedWriteResolution
+      recoveryElement: <testLibrary>::@extension::E::@getter::$3
+  operator: +=
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: (int, String)
@@ -6071,7 +8090,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     staticType: int
@@ -6101,11 +8120,30 @@ void f((int, String) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('= 0');
+    var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: (int, String)
+      staticType: (int, String)
+    operator: .
+    name: $3
+    read: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <testLibrary>::@extension::E::@getter::$3
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: (int, String)
@@ -6116,7 +8154,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
@@ -6142,11 +8180,34 @@ void f((int, String) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('+= 0');
+    var node = result.findNode.compoundAssignment('+= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: (int, String)
+      staticType: (int, String)
+    operator: .
+    name: $1
+    read: RecordFieldReadResolution
+      type: int
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: +=
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: (int, String)
@@ -6157,7 +8218,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     staticType: int
@@ -6183,11 +8244,30 @@ void f((int, String) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('= 0');
+    var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: (int, String)
+      staticType: (int, String)
+    operator: .
+    name: $1
+    read: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: (int, String)
@@ -6198,7 +8278,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
@@ -6228,11 +8308,34 @@ void f((int, String) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('+= 0');
+    var node = result.findNode.compoundAssignment('+= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: (int, String)
+      staticType: (int, String)
+    operator: .
+    name: $1
+    read: RecordFieldReadResolution
+      type: int
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: +=
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: (int, String)
@@ -6243,7 +8346,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     staticType: int
@@ -6273,11 +8376,30 @@ void f((int, String) r) {
 }
 ''');
 
-    var node = result.findNode.assignment('= 0');
+    var node = result.findNode.directAssignment('= 0');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SimpleIdentifier
+DirectAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: r
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::r
+        type: (int, String)
+      staticType: (int, String)
+    operator: .
+    name: $1
+    read: <null>
+    write: InvalidNamedWriteResolution
+      recoveryElement: <null>
+  operator: =
+  value: IntegerLiteral
+    literal: 0
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SimpleIdentifier
       token: r
       element: <testLibrary>::@function::f::@formalParameter::r
       staticType: (int, String)
@@ -6288,7 +8410,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: =
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 0
     correspondingParameter: <null>
     staticType: int
@@ -6318,11 +8440,33 @@ class B extends A {
 }
 ''');
 
-    var node = result.findNode.assignment('x += 2');
+    var node = result.findNode.compoundAssignment('x += 2');
     assertResolvedNodeText(node, r'''
-AssignmentExpression
-  leftHandSide2: PropertyAccess
-    target2: SuperExpression
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: SuperReference
+      superKeyword: super
+    operator: .
+    name: x
+    read: GetterInvocationResolution
+      element: <testLibrary>::@class::A::@getter::x
+      invokeType: int Function()
+      type: int
+    write: SetterInvocationResolution
+      element: <testLibrary>::@class::A::@setter::x
+      acceptedType: num
+  operator: +=
+  value: IntegerLiteral
+    literal: 2
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SuperExpression
       superKeyword: super
       staticType: B
     operator: .
@@ -6332,7 +8476,7 @@ AssignmentExpression
       staticType: null
     staticType: null
   operator: +=
-  rightHandSide2: IntegerLiteral
+  rightHandSide: IntegerLiteral
     literal: 2
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
     staticType: int
@@ -6340,6 +8484,155 @@ AssignmentExpression
   readType: int
   writeElement: <testLibrary>::@class::A::@setter::x
   writeType: num
+  element: dart:core::@class::num::@method::+
+  staticType: int
+''');
+  }
+
+  test_propertyAccess_super_ifNull_generic() async {
+    var result = await resolveTestCodeWithDiagnostics(r'''
+class A<T> {
+  T? get x => null;
+  set x(T? value) {}
+}
+
+class B extends A<int> {
+  void f() {
+    super.x ??= 1;
+  }
+}
+''');
+    assertResolvedNodeText(result.findNode.singleIfNullAssignment, r'''
+IfNullAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: SuperReference
+      superKeyword: super
+    operator: .
+    name: x
+    read: GetterInvocationResolution
+      element: SubstitutedGetterElementImpl
+        baseElement: <testLibrary>::@class::A::@getter::x
+        substitution: {T: int}
+      invokeType: int? Function()
+      type: int?
+    write: SetterInvocationResolution
+      element: SubstitutedSetterElementImpl
+        baseElement: <testLibrary>::@class::A::@setter::x
+        substitution: {T: int}
+      acceptedType: int?
+  operator: ??=
+  value: IntegerLiteral
+    literal: 1
+    correspondingParameter: SubstitutedFormalParameterElementImpl
+      baseElement: <testLibrary>::@class::A::@setter::x::@formalParameter::value
+      substitution: {T: int}
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: SuperExpression
+      superKeyword: super
+      staticType: B
+    operator: .
+    propertyName: SimpleIdentifier
+      token: x
+      element: <null>
+      staticType: null
+    staticType: null
+  operator: ??=
+  rightHandSide: IntegerLiteral
+    literal: 1
+    correspondingParameter: SubstitutedFormalParameterElementImpl
+      baseElement: <testLibrary>::@class::A::@setter::x::@formalParameter::value
+      substitution: {T: int}
+    staticType: int
+  readElement: SubstitutedGetterElementImpl
+    baseElement: <testLibrary>::@class::A::@getter::x
+    substitution: {T: int}
+  readType: int?
+  writeElement: SubstitutedSetterElementImpl
+    baseElement: <testLibrary>::@class::A::@setter::x
+    substitution: {T: int}
+  writeType: int?
+  element: <null>
+  staticType: int
+''');
+  }
+
+  test_propertyAccess_super_nested_compound() async {
+    var result = await resolveTestCodeWithDiagnostics(r'''
+class C {
+  int y = 0;
+}
+
+class A {
+  C get x => C();
+}
+
+class B extends A {
+  void f() {
+    super.x.y += 1;
+  }
+}
+''');
+    assertResolvedNodeText(result.findNode.singleCompoundAssignment, r'''
+CompoundAssignment
+  target: ReceiverPropertyAssignmentTarget
+    receiver: ReceiverPropertyExtraction
+      receiver: SuperReference
+        superKeyword: super
+      operator: .
+      name: x
+      resolution: GetterInvocationResolution
+        element: <testLibrary>::@class::A::@getter::x
+        invokeType: C Function()
+        type: C
+      staticType: C
+    operator: .
+    name: y
+    read: GetterInvocationResolution
+      element: <testLibrary>::@class::C::@getter::y
+      invokeType: int Function()
+      type: int
+    write: SetterInvocationResolution
+      element: <testLibrary>::@class::C::@setter::y
+      acceptedType: int
+  operator: +=
+  value: IntegerLiteral
+    literal: 1
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  binaryOperator: add
+  element: dart:core::@class::num::@method::+
+  operatorResultType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: PropertyAccess
+    target: PropertyAccess
+      target: SuperExpression
+        superKeyword: super
+        staticType: B
+      operator: .
+      propertyName: SimpleIdentifier
+        token: x
+        element: <testLibrary>::@class::A::@getter::x
+        staticType: C
+      staticType: C
+    operator: .
+    propertyName: SimpleIdentifier
+      token: y
+      element: <null>
+      staticType: null
+    staticType: null
+  operator: +=
+  rightHandSide: IntegerLiteral
+    literal: 1
+    correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
+    staticType: int
+  readElement: <testLibrary>::@class::C::@getter::y
+  readType: int
+  writeElement: <testLibrary>::@class::C::@setter::y
+  writeType: int
   element: dart:core::@class::num::@method::+
   staticType: int
 ''');
@@ -6365,7 +8658,7 @@ CompoundAssignment
       thisKeyword: this
       staticType: A
     operator: .
-    propertyName: x
+    name: x
     read: GetterInvocationResolution
       element: <testLibrary>::@class::A::@getter::x
       invokeType: int Function()
@@ -6427,7 +8720,7 @@ IfNullAssignment
       thisKeyword: this
       staticType: A
     operator: .
-    propertyName: x
+    name: x
     read: GetterInvocationResolution
       element: <testLibrary>::@class::A::@getter::x
       invokeType: int? Function()
@@ -6485,7 +8778,7 @@ DirectAssignment
       thisKeyword: this
       staticType: A
     operator: .
-    propertyName: x
+    name: x
     read: <null>
     write: SetterInvocationResolution
       element: <testLibrary>::@class::A::@setter::x
@@ -6536,24 +8829,25 @@ DirectAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <null>
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: InvalidNamedReadResolution
+          recoveryElement: <null>
         staticType: InvalidType
       rightParenthesis: )
       staticType: InvalidType
     operator: .
-    propertyName: b
+    name: b
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-      recovery: <null>
+      recoveryElement: <null>
   operator: =
-  value: SimpleIdentifier
-    token: c
+  value: UnqualifiedNameExpression
+    name: c
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::c
+      type: int
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::c
     staticType: int
   staticType: int
 V1: AssignmentExpression
@@ -6602,24 +8896,26 @@ DirectAssignment
   target: ReceiverPropertyAssignmentTarget
     receiver: ParenthesizedExpression
       leftParenthesis: (
-      expression2: SimpleIdentifier
-        token: a
-        element: <testLibrary>::@function::f::@formalParameter::a
+      expression2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@function::f::@formalParameter::a
+          type: int
         staticType: int
       rightParenthesis: )
       staticType: int
     operator: .
-    propertyName: b
+    name: b
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-      recovery: <null>
+      recoveryElement: <null>
   operator: =
-  value: SimpleIdentifier
-    token: c
+  value: UnqualifiedNameExpression
+    name: c
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::c
+      type: int
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::c
     staticType: int
   staticType: int
 V1: AssignmentExpression
@@ -6683,7 +8979,7 @@ DirectAssignment
         rightParenthesis: )
       staticType: C
     operator: ?.
-    propertyName: x
+    name: x
     read: <null>
     write: SetterInvocationResolution
       element: <testLibrary>::@class::C::@setter::x
@@ -6748,7 +9044,7 @@ DirectAssignment
     receiver: SimpleStringLiteral
       literal: 'a'
     operator: ?.
-    propertyName: x
+    name: x
     read: <null>
     write: SetterInvocationResolution
       element: <testLibrary>::@extension::E::@setter::x
@@ -6804,7 +9100,7 @@ DirectAssignment
       thisKeyword: this
       staticType: C
     operator: ?.
-    propertyName: x
+    name: x
     read: <null>
     write: SetterInvocationResolution
       element: <testLibrary>::@class::C::@setter::x
@@ -6840,6 +9136,194 @@ V1: AssignmentExpression
 ''');
   }
 
+  test_receiverIndexAssignmentTarget_dynamic() async {
+    var result = await resolveTestCodeWithDiagnostics(r'''
+void f(dynamic a) {
+  a[0] = 2;
+}
+''');
+
+    var node = result.findNode.directAssignment('[0] = 2');
+    assertResolvedNodeText(node, r'''
+DirectAssignment
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: dynamic
+      staticType: dynamic
+    leftBracket: [
+    index: IntegerLiteral
+      literal: 0
+      correspondingParameter: <null>
+      staticType: int
+    rightBracket: ]
+    read: <null>
+    write: DynamicIndexWriteResolution
+      acceptedType: dynamic
+  operator: =
+  value: IntegerLiteral
+    literal: 2
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: IndexExpression
+    target: SimpleIdentifier
+      token: a
+      element: <testLibrary>::@function::f::@formalParameter::a
+      staticType: dynamic
+    leftBracket: [
+    index: IntegerLiteral
+      literal: 0
+      correspondingParameter: <null>
+      staticType: int
+    rightBracket: ]
+    element: <null>
+    staticType: null
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 2
+    correspondingParameter: <null>
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: <null>
+  writeType: dynamic
+  element: <null>
+  staticType: int
+''');
+  }
+
+  test_receiverIndexAssignmentTarget_invalid() async {
+    var result = await resolveTestCodeWithDiagnostics(r'''
+void f(int a) {
+  a[0] = 2;
+// ^^^
+// [diag.undefinedOperator] The operator '[]=' isn't defined for the type 'int'.
+}
+''');
+
+    var node = result.findNode.directAssignment('[0] = 2');
+    assertResolvedNodeText(node, r'''
+DirectAssignment
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: int
+      staticType: int
+    leftBracket: [
+    index: IntegerLiteral
+      literal: 0
+      correspondingParameter: <null>
+      staticType: int
+    rightBracket: ]
+    read: <null>
+    write: InvalidIndexWriteResolution
+      recoveryElement: <null>
+  operator: =
+  value: IntegerLiteral
+    literal: 2
+    correspondingParameter: <null>
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: IndexExpression
+    target: SimpleIdentifier
+      token: a
+      element: <testLibrary>::@function::f::@formalParameter::a
+      staticType: int
+    leftBracket: [
+    index: IntegerLiteral
+      literal: 0
+      correspondingParameter: <null>
+      staticType: int
+    rightBracket: ]
+    element: <null>
+    staticType: null
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 2
+    correspondingParameter: <null>
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: <null>
+  writeType: InvalidType
+  element: <null>
+  staticType: int
+''');
+  }
+
+  test_receiverIndexAssignmentTarget_method() async {
+    var result = await resolveTestCodeWithDiagnostics(r'''
+class A {
+  operator[]=(int index, num _) {}
+}
+
+void f(A a) {
+  a[0] = 2;
+}
+''');
+
+    var node = result.findNode.directAssignment('[0] = 2');
+    assertResolvedNodeText(node, r'''
+DirectAssignment
+  target: ReceiverIndexAssignmentTarget
+    receiver: UnqualifiedNameExpression
+      name: a
+      resolution: VariableReadResolution
+        element: <testLibrary>::@function::f::@formalParameter::a
+        type: A
+      staticType: A
+    leftBracket: [
+    index: IntegerLiteral
+      literal: 0
+      correspondingParameter: <testLibrary>::@class::A::@method::[]=::@formalParameter::index
+      staticType: int
+    rightBracket: ]
+    read: <null>
+    write: MethodIndexWriteResolution
+      element: <testLibrary>::@class::A::@method::[]=
+      invokeType: void Function(int, num)
+      acceptedType: num
+  operator: =
+  value: IntegerLiteral
+    literal: 2
+    correspondingParameter: <testLibrary>::@class::A::@method::[]=::@formalParameter::_
+    staticType: int
+  staticType: int
+V1: AssignmentExpression
+  leftHandSide: IndexExpression
+    target: SimpleIdentifier
+      token: a
+      element: <testLibrary>::@function::f::@formalParameter::a
+      staticType: A
+    leftBracket: [
+    index: IntegerLiteral
+      literal: 0
+      correspondingParameter: <testLibrary>::@class::A::@method::[]=::@formalParameter::index
+      staticType: int
+    rightBracket: ]
+    element: <null>
+    staticType: null
+  operator: =
+  rightHandSide: IntegerLiteral
+    literal: 2
+    correspondingParameter: <testLibrary>::@class::A::@method::[]=::@formalParameter::_
+    staticType: int
+  readElement: <null>
+  readType: null
+  writeElement: <testLibrary>::@class::A::@method::[]=
+  writeType: num
+  element: <null>
+  staticType: int
+''');
+  }
+
   test_right_super() async {
     var result = await resolveTestCodeWithDiagnostics(r'''
 class A {
@@ -6861,10 +9345,11 @@ DirectAssignment
       element: <testLibrary>::@class::A::@method::f::@formalParameter::a
       acceptedType: Object
   operator: =
-  value: SuperExpression
-    superKeyword: super
-    staticType: A
-  staticType: A
+  value: InvalidSuperExpression
+    superReference: SuperReference
+      superKeyword: super
+    staticType: InvalidType
+  staticType: InvalidType
 V1: AssignmentExpression
   leftHandSide: SimpleIdentifier
     token: a
@@ -6879,7 +9364,7 @@ V1: AssignmentExpression
   writeElement: <testLibrary>::@class::A::@method::f::@formalParameter::a
   writeType: Object
   element: <null>
-  staticType: A
+  staticType: InvalidType
 ''');
   }
 
@@ -7048,10 +9533,7 @@ DirectAssignment
     name: x
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibrary>::@class::C::@getter::x
-      recovery: <null>
+      recoveryElement: <testLibrary>::@class::C::@getter::x
   operator: =
   value: IntegerLiteral
     literal: 2
@@ -7097,10 +9579,7 @@ DirectAssignment
     name: x
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibrary>::@class::C::@getter::x
-      recovery: <null>
+      recoveryElement: <testLibrary>::@class::C::@getter::x
   operator: =
   value: IntegerLiteral
     literal: 2
@@ -7144,10 +9623,7 @@ DirectAssignment
     name: x
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibrary>::@getter::x
-      recovery: <null>
+      recoveryElement: <testLibrary>::@getter::x
   operator: =
   value: IntegerLiteral
     literal: 2
@@ -7197,10 +9673,7 @@ DirectAssignment
     name: x
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibraryFragment>::@prefix::x
-      recovery: <null>
+      recoveryElement: <testLibraryFragment>::@prefix::x
   operator: =
   value: IntegerLiteral
     literal: 2
@@ -7244,10 +9717,7 @@ DirectAssignment
     name: x
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibraryFragment>::@prefix::x
-      recovery: <null>
+      recoveryElement: <testLibraryFragment>::@prefix::x
   operator: =
   value: IntegerLiteral
     literal: 2
@@ -7551,6 +10021,7 @@ V1: AssignmentExpression
     argumentList: ArgumentList
       leftParenthesis: (
       rightParenthesis: )
+    correspondingParameter: <null>
     staticType: C
   readElement: <testLibrary>::@function::f::@formalParameter::x
   readType: B?
@@ -7582,10 +10053,12 @@ IfNullAssignment
       element: <testLibrary>::@function::f::@formalParameter::a
       acceptedType: double?
   operator: ??=
-  value: SimpleIdentifier
-    token: b
+  value: UnqualifiedNameExpression
+    name: b
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::b
+      type: int
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::b
     staticType: int
   staticType: num
 V1: AssignmentExpression
@@ -7845,10 +10318,7 @@ DirectAssignment
     name: x
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibrary>::@class::B::@getter::x
-      recovery: <null>
+      recoveryElement: <testLibrary>::@class::B::@getter::x
   operator: =
   value: IntegerLiteral
     literal: 2
@@ -7906,10 +10376,7 @@ IfNullAssignment
       element: <testLibrary>::@class::B::@method::x
       type: void Function()
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibrary>::@class::B::@method::x
-      recovery: <null>
+      recoveryElement: <testLibrary>::@class::B::@method::x
   operator: ??=
   value: IntegerLiteral
     literal: 2
@@ -7961,10 +10428,7 @@ DirectAssignment
     name: x
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibrary>::@class::B::@method::x
-      recovery: <null>
+      recoveryElement: <testLibrary>::@class::B::@method::x
   operator: =
   value: IntegerLiteral
     literal: 2
@@ -8053,14 +10517,14 @@ DirectAssignment
     name: <empty> <synthetic>
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-      recovery: <null>
+      recoveryElement: <null>
   operator: =
-  value: SimpleIdentifier
-    token: y
+  value: UnqualifiedNameExpression
+    name: y
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::y
+      type: int
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::y
     staticType: int
   staticType: int
 V1: AssignmentExpression
@@ -8211,16 +10675,16 @@ CompoundAssignment
       element: <testLibrary>::@class::C::@setter::x
       acceptedType: num
   operator: +=
-  value: MethodInvocation
-    methodName: SimpleIdentifier
-      token: valueOfType
-      element: <testLibrary>::@function::valueOfType
-      staticType: T Function<T>()
+  value: UnqualifiedFunctionInvocation
+    name: valueOfType
     argumentList: ArgumentList
       leftParenthesis: (
       rightParenthesis: )
+    resolution: ExecutableInvocationResolution
+      element: <testLibrary>::@function::valueOfType
+      invokeType: num Function()
+      type: num
     correspondingParameter: dart:core::@class::num::@method::+::@formalParameter::other
-    staticInvokeType: num Function()
     staticType: num
     typeArgumentTypes
       num
@@ -8389,10 +10853,7 @@ DirectAssignment
     name: x
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibrary>::@getter::x
-      recovery: <null>
+      recoveryElement: <testLibrary>::@getter::x
   operator: =
   value: IntegerLiteral
     literal: 2
@@ -8526,6 +10987,7 @@ V1: AssignmentExpression
     argumentList: ArgumentList
       leftParenthesis: (
       rightParenthesis: )
+    correspondingParameter: <testLibrary>::@setter::x::@formalParameter::_
     staticType: C
   readElement: <testLibrary>::@getter::x
   readType: B?
@@ -8610,10 +11072,7 @@ CompoundAssignment
       element: <testLibrary>::@function::foo
       type: void Function(int)
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibrary>::@function::foo
-      recovery: <null>
+      recoveryElement: <testLibrary>::@function::foo
   operator: +=
   value: IntegerLiteral
     literal: 0
@@ -8660,10 +11119,7 @@ DirectAssignment
     name: foo
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibrary>::@function::foo
-      recovery: <null>
+      recoveryElement: <testLibrary>::@function::foo
   operator: =
   value: IntegerLiteral
     literal: 0
@@ -8795,10 +11251,7 @@ DirectAssignment
     name: x
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: <testLibrary>::@getter::x
-      recovery: <null>
+      recoveryElement: <testLibrary>::@getter::x
   operator: =
   value: IntegerLiteral
     literal: 2
@@ -8839,15 +11292,9 @@ CompoundAssignment
   target: UnqualifiedNameAssignmentTarget
     name: int
     read: InvalidNamedReadResolution
-      type: InvalidType
-      candidates
-        candidate: dart:core::@class::int
-      recovery: <null>
+      recoveryElement: dart:core::@class::int
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: dart:core::@class::int
-      recovery: <null>
+      recoveryElement: dart:core::@class::int
   operator: +=
   value: IntegerLiteral
     literal: 3
@@ -8892,10 +11339,7 @@ DirectAssignment
     name: int
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-        candidate: dart:core::@class::int
-      recovery: <null>
+      recoveryElement: dart:core::@class::int
   operator: =
   value: IntegerLiteral
     literal: 0
@@ -8936,13 +11380,9 @@ CompoundAssignment
   target: UnqualifiedNameAssignmentTarget
     name: x
     read: InvalidNamedReadResolution
-      type: InvalidType
-      candidates
-      recovery: <null>
+      recoveryElement: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-      recovery: <null>
+      recoveryElement: <null>
   operator: +=
   value: IntegerLiteral
     literal: 1
@@ -8987,14 +11427,14 @@ DirectAssignment
     name: x
     read: <null>
     write: InvalidNamedWriteResolution
-      acceptedType: InvalidType
-      candidates
-      recovery: <null>
+      recoveryElement: <null>
   operator: =
-  value: SimpleIdentifier
-    token: a
+  value: UnqualifiedNameExpression
+    name: a
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::a
+      type: int
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::a
     staticType: int
   staticType: int
 V1: AssignmentExpression
@@ -9046,10 +11486,12 @@ f(Object? o, C2<double> c2) {
       element: <testLibrary>::@function::f::@formalParameter::o
       acceptedType: Object?
   operator: ??=
-  value: SimpleIdentifier
-    token: c2
+  value: UnqualifiedNameExpression
+    name: c2
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::c2
+      type: C2<double>
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::c2
     staticType: C2<double>
   correspondingParameter: SubstitutedFormalParameterElementImpl
     baseElement: <testLibrary>::@function::contextB1::@formalParameter::b1
@@ -9098,10 +11540,12 @@ f(Object? o1, Object? o2, int? i) {
       element: <testLibrary>::@function::f::@formalParameter::o2
       acceptedType: Object?
   operator: ??=
-  value: SimpleIdentifier
-    token: i
+  value: UnqualifiedNameExpression
+    name: i
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::i
+      type: int?
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::i
     staticType: int?
   staticType: num?
 V1: AssignmentExpression
@@ -9151,10 +11595,12 @@ IfNullAssignment
       element: <testLibrary>::@function::f::@formalParameter::o
       acceptedType: Object?
   operator: ??=
-  value: SimpleIdentifier
-    token: c2
+  value: UnqualifiedNameExpression
+    name: c2
+    resolution: VariableReadResolution
+      element: <testLibrary>::@function::f::@formalParameter::c2
+      type: C2
     correspondingParameter: <null>
-    element: <testLibrary>::@function::f::@formalParameter::c2
     staticType: C2
   correspondingParameter: <testLibrary>::@function::contextB1::@formalParameter::b1
   staticType: B1

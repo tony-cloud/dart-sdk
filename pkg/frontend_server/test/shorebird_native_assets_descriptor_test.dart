@@ -40,12 +40,16 @@ Map<String, Object> describe(
 void replaceMapping(Library library, Constant constant) {
   final annotation = library.annotations.last as ConstantExpression;
   final pragma = annotation.constant as InstanceConstant;
-  annotation.constant = InstanceConstant(pragma.classReference, [], {
-    for (final entry in pragma.fieldValues.entries)
-      entry.key: entry.key.asField.name.text == 'options'
-          ? constant
-          : entry.value,
-  });
+  annotation.constant = InstanceConstant(
+    pragma.classReference,
+    DartTypeList.empty,
+    {
+      for (final entry in pragma.fieldValues.entries)
+        entry.key: entry.key.asField.name.text == 'options'
+            ? constant
+            : entry.value,
+    },
+  );
 }
 
 class _AddCarrier implements ProgramTransformer {
@@ -234,8 +238,11 @@ void main() {
       final empty = jsonToKernelConstant({});
       ConstantMapEntry entry(String key, Constant value) =>
           ConstantMapEntry(StringConstant(key), value);
-      MapConstant map(List<ConstantMapEntry> entries) =>
-          MapConstant(DynamicType(), DynamicType(), entries);
+      MapConstant map(List<ConstantMapEntry> entries) => MapConstant(
+        DynamicType(),
+        DynamicType(),
+        ConstantMapEntryList.from(entries),
+      );
       for (final constant in [
         map([entry('ios_arm64', empty), entry('ios_arm64', empty)]),
         map([

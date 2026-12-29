@@ -1455,7 +1455,11 @@ void ARM64Decoder::DecodeSIMDThreeSame(Instr* instr) {
 
   if ((U == 0) && (opcode == 0x3)) {
     if (instr->Bit(23) == 0) {
-      Format(instr, "vand 'vd, 'vn, 'vm");
+      if (instr->Bit(22) == 0) {
+        Format(instr, "vand 'vd, 'vn, 'vm");
+      } else {
+        Format(instr, "vbic 'vd, 'vn, 'vm");
+      }
     } else {
       Format(instr, "vorr 'vd, 'vn, 'vm");
     }
@@ -1463,6 +1467,8 @@ void ARM64Decoder::DecodeSIMDThreeSame(Instr* instr) {
     Format(instr, "veor 'vd, 'vn, 'vm");
   } else if ((U == 1) && (opcode == 0x11)) {
     Format(instr, "vceq'vsz 'vd, 'vn, 'vm");
+  } else if ((U == 0) && (opcode == 0x8)) {
+    Format(instr, "vsshl'vsz 'vd, 'vn, 'vm");
   } else if ((U == 0) && (opcode == 0x10)) {
     Format(instr, "vadd'vsz 'vd, 'vn, 'vm");
   } else if ((U == 1) && (opcode == 0x10)) {
@@ -1565,6 +1571,29 @@ void ARM64Decoder::DecodeDPSimd1(Instr* instr) {
   // UADDLV Hd, Vn.8B (Q=0, U=1, size=00, across-lanes ADDLV form).
   if ((instr->InstructionBits() & 0xFFFFFC00) == 0x2E303800) {
     Format(instr, "vuaddlv 'vd, 'vn");
+    return;
+  }
+  // UADDLV Dd, Vn.4S (Q=1, U=1, size=10, across-lanes ADDLV form).
+  if ((instr->InstructionBits() & 0xFFFFFC00) == 0x6EB03800) {
+    Format(instr, "vuaddlv 'vd, 'vn");
+    return;
+  }
+  // SSHR Vd.4S, Vn.4S, #shift (Q=1, U=0, immh=01xx shift-right-immediate form).
+  if ((instr->InstructionBits() & 0xFFE0FC00) == 0x4F200400) {
+    const int shift = 64 - ((instr->InstructionBits() >> 16) & 0x7F);
+    Format(instr, "vsshrs 'vd, 'vn");
+    buffer_pos_ += Utils::SNPrint(current_position_in_buffer(),
+                                  remaining_size_in_buffer(), ", #%d", shift);
+    return;
+  }
+  // UMAXP Vd.4S, Vn.4S, Vm.4S (Q=1, U=1, size=10, three-same MAXP form).
+  if ((instr->InstructionBits() & 0xFFE0FC00) == 0x6EA0A400) {
+    Format(instr, "vumaxp 'vd, 'vn, 'vm");
+    return;
+  }
+  // UMINV Sd, Vn.4S (Q=1, U=1, size=10, across-lanes MINV form).
+  if ((instr->InstructionBits() & 0xFFFFFC00) == 0x6EB1A800) {
+    Format(instr, "vuminv 'vd, 'vn");
     return;
   }
   if (instr->IsSIMDCopyOp()) {

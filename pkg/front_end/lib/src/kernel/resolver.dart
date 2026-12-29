@@ -40,8 +40,6 @@ import '../source/source_library_builder.dart';
 import '../source/stack_listener_impl.dart' show AsyncModifier;
 import '../type_inference/context_allocation_strategy.dart';
 import '../type_inference/inference_results.dart';
-import '../type_inference/inference_visitor_base.dart'
-    show InferenceVisitorBase;
 import '../type_inference/type_inference_engine.dart';
 import '../type_inference/type_inferrer.dart'
     show
@@ -228,14 +226,20 @@ class Resolver {
         fileOffset: fileOffset,
         hasInferredTypeArguments: false,
       );
+      InternalThisVariable? internalThisVariable = bodyBuilderContext
+          .createInternalThisVariable();
       ExpressionInferenceResult inferenceResult = context.typeInferrer
           .inferFieldInitializer(
             fileUri: fileUri,
             declaredType: const UnknownType(),
             initializer: internalInitializer,
             inferenceDefaultType: InferenceDefaultType.Dynamic,
-            internalThisVariable: bodyBuilderContext
-                .createInternalThisVariable(),
+            internalThisVariable: internalThisVariable,
+            thisType:
+                internalThisVariable
+                    // Coverage-ignore(suite): Not run.
+                    ?.type ??
+                bodyBuilderContext.thisType,
           )
           .expressionInferenceResult;
       initializer = inferenceResult.expression;
@@ -253,7 +257,7 @@ class Resolver {
     required ExtensionScope extensionScope,
     required LookupScope scope,
     required bool isLate,
-    DartType? declaredFieldType,
+    DartType? fieldType,
     required Token startToken,
     required InferenceDataForTesting? inferenceDataForTesting,
     required InferenceDefaultType inferenceDefaultType,
@@ -293,10 +297,11 @@ class Resolver {
     InferredFieldInitializer inferredFieldInitializer = context.typeInferrer
         .inferFieldInitializer(
           fileUri: fileUri,
-          declaredType: declaredFieldType,
+          declaredType: fieldType,
           initializer: result.initializer,
           inferenceDefaultType: inferenceDefaultType,
           internalThisVariable: internalThisVariable,
+          thisType: internalThisVariable?.type ?? bodyBuilderContext.thisType,
         );
     context.performBacklog(result.annotations);
     return inferredFieldInitializer;
@@ -360,6 +365,7 @@ class Resolver {
         fileUri: fileUri,
         initializer: initializer,
         internalThisVariable: bodyBuilderContext.createInternalThisVariable(),
+        bodyBuilderContext: bodyBuilderContext,
       );
     }
     context.performBacklog(result.annotations);
@@ -431,6 +437,7 @@ class Resolver {
         constantContext: constantContext,
         internalThisVariable: internalThisVariable,
         forPrimaryConstructor: false,
+        isImplementation: functionBodyBuildingContext.isImplementation,
       );
       context.performBacklog(result.annotations);
     }
@@ -456,6 +463,7 @@ class Resolver {
     required Token? beginInitializers,
     required bool isConst,
     required bool forPrimaryConstructor,
+    required bool isImplementation,
   }) {
     _ResolverContext context = new _ResolverContext(
       typeInferenceEngine: _typeInferenceEngine,
@@ -513,6 +521,7 @@ class Resolver {
         constantContext: constantContext,
         initializers: initializers,
         forPrimaryConstructor: forPrimaryConstructor,
+        isImplementation: isImplementation,
         parameters: [
           for (FormalParameterBuilder formal
               in bodyBuilderContext.formals ?? [])
@@ -520,7 +529,10 @@ class Resolver {
         ],
         internalThisVariable: internalThisVariable,
         contextAllocationStrategy:
-            InferenceVisitorBase.createContextAllocationStrategy(),
+            ContextAllocationStrategy.createContextAllocationStrategy(
+              isClosureContextLoweringEnabled:
+                  libraryBuilder.loader.isClosureContextLoweringEnabled,
+            ),
       );
     }
     context.performBacklog(result.annotations);
@@ -712,6 +724,7 @@ class Resolver {
           constantContext: constantContext,
           internalThisVariable: internalThisVariable,
           forPrimaryConstructor: true,
+          isImplementation: functionBodyBuildingContext.isImplementation,
         );
       }
       context.performBacklog(result.annotations);
@@ -732,7 +745,7 @@ class Resolver {
     required SourceConstructorBuilder constructorBuilder,
     required FunctionBodyBuildingContext functionBodyBuildingContext,
     required Uri fileUri,
-    required Token startToken,
+    required Token thisToken,
     required Token? metadata,
   }) {
     _benchmarker
@@ -776,7 +789,7 @@ class Resolver {
     try {
       BuildPrimaryConstructorBodyResult result = bodyBuilder
           .buildPrimaryConstructorBody(
-            startToken: startToken,
+            thisToken: thisToken,
             metadata: metadata,
           );
       _finishFunction(
@@ -794,6 +807,7 @@ class Resolver {
         thisVariable: functionBodyBuildingContext.thisVariable,
         internalThisVariable: internalThisVariable,
         forPrimaryConstructor: true,
+        isImplementation: functionBodyBuildingContext.isImplementation,
       );
       context.performBacklog(result.annotations);
     }
@@ -801,7 +815,7 @@ class Resolver {
     on DebugAbort {
       rethrow;
     } catch (e, s) {
-      throw new Crash(fileUri, startToken.charOffset, e, s);
+      throw new Crash(fileUri, thisToken.charOffset, e, s);
     }
     _benchmarker
         // Coverage-ignore(suite): Not run.
@@ -1038,8 +1052,15 @@ class Resolver {
           body: internalReturn,
           expressionEvaluationHelper: expressionEvaluationHelper,
           contextAllocationStrategy:
-              InferenceVisitorBase.createContextAllocationStrategy(),
+              ContextAllocationStrategy.createContextAllocationStrategy(
+                isClosureContextLoweringEnabled:
+                    libraryBuilder.loader.isClosureContextLoweringEnabled,
+              ),
           constructorContext: null,
+          thisType:
+              extensionThis?.type ??
+              internalThisVariable?.type ??
+              bodyBuilderContext.thisType,
         );
     ReturnStatement returnStatement =
         inferredFunctionBody.body as ReturnStatement;
@@ -1331,6 +1352,7 @@ class Resolver {
     required ConstantContext constantContext,
     required List<InternalInitializer> initializers,
     required bool forPrimaryConstructor,
+    required bool isImplementation,
     required List<InternalVariable> parameters,
     required InternalThisVariable? internalThisVariable,
     required ContextAllocationStrategy contextAllocationStrategy,
@@ -1342,6 +1364,7 @@ class Resolver {
       typeInferrer: context.typeInferrer,
       coreTypes: _coreTypes,
       fileUri: fileUri,
+      forImplementation: isImplementation,
     );
     initializerBuilder.processInitializers(
       libraryBuilder: libraryBuilder,
@@ -1364,10 +1387,10 @@ class Resolver {
       //  along with the thisVariable in the ScopeProviderInfo object in the
       //  call below.
       ScopeProviderInfo? scopeProviderInfo;
-      if (internalThisVariable?.astVariable case var thisVariable?) {
+      if (internalThisVariable != null) {
         scopeProviderInfo = new ScopeProviderInfo(
           kind: ScopeProviderInfoKind.FunctionNodeWithThis,
-        )..thisVariable = thisVariable;
+        )..thisVariable = internalThisVariable.astVariable;
       }
       bodyBuilderContext.registerNoBodyConstructor(
         scopeProviderInfo: scopeProviderInfo,
@@ -1409,6 +1432,7 @@ class Resolver {
     required ConstantContext constantContext,
     required InternalThisVariable? internalThisVariable,
     required bool forPrimaryConstructor,
+    required bool isImplementation,
   }) {
     AssignedVariablesImpl assignedVariables = context.assignedVariables;
 
@@ -1485,20 +1509,23 @@ class Resolver {
       }
     }
 
-    late List<InternalVariable>? parameters = [
+    late List<InternalFunctionParameter>? parameters = [
       for (FormalParameterBuilder formal in bodyBuilderContext.formals ?? [])
         formal.variable,
     ];
     ScopeProviderInfo? scopeProviderInfo;
     ContextAllocationStrategy contextAllocationStrategy =
-        InferenceVisitorBase.createContextAllocationStrategy();
+        ContextAllocationStrategy.createContextAllocationStrategy(
+          isClosureContextLoweringEnabled:
+              libraryBuilder.loader.isClosureContextLoweringEnabled,
+        );
     if (libraryBuilder.loader.isClosureContextLoweringEnabled) {
       scopeProviderInfo = contextAllocationStrategy
           .beginClosureContextAllocation(
             [
-              for (InternalVariable parameter in parameters)
+              for (InternalFunctionParameter parameter in parameters)
                 new VariableWithCaptureKind(
-                  parameter.astVariable,
+                  parameter.functionParameter,
                   context.typeInferrer.captureKindForVariable(parameter),
                 ),
             ],
@@ -1527,6 +1554,7 @@ class Resolver {
         constantContext: constantContext,
         initializers: initializers,
         forPrimaryConstructor: forPrimaryConstructor,
+        isImplementation: isImplementation,
         parameters: parameters,
         internalThisVariable: internalThisVariable,
         contextAllocationStrategy: contextAllocationStrategy,
@@ -1556,6 +1584,10 @@ class Resolver {
         body: body,
         contextAllocationStrategy: contextAllocationStrategy,
         constructorContext: bodyBuilderContext.constructorContext,
+        thisType:
+            thisVariable?.type ??
+            internalThisVariable?.type ??
+            bodyBuilderContext.thisType,
       );
       inferredBody = inferredFunctionBody.body;
     } else {

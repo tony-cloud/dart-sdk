@@ -29,11 +29,32 @@ Block
   leftBracket: {
   statements
     ExpressionStatement
-      expression2: FunctionExpressionInvocation
-        function2: FunctionExpressionInvocation
-          function2: ParenthesizedExpression
+      expression2: CallInvocation
+        receiver: CallInvocation
+          receiver: ParenthesizedExpression
             leftParenthesis: (
-            expression2: SimpleIdentifier
+            expression2: ParsedUnqualifiedName
+              name: f
+            expression(v1): SimpleIdentifier
+              token: f
+            rightParenthesis: )
+          argumentList: ArgumentList
+            leftParenthesis: (
+            rightParenthesis: )
+        typeArguments: TypeArgumentList
+          leftBracket: <
+          arguments
+            NamedType
+              name: int
+          rightBracket: >
+        argumentList: ArgumentList
+          leftParenthesis: (
+          rightParenthesis: )
+      expression(v1): FunctionExpressionInvocation
+        function: FunctionExpressionInvocation
+          function: ParenthesizedExpression
+            leftParenthesis: (
+            expression: SimpleIdentifier
               token: f
             rightParenthesis: )
           argumentList: ArgumentList
@@ -355,7 +376,9 @@ Block
     AssertStatement
       assertKeyword: assert
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: ParsedUnqualifiedName
+        name: x
+      condition(v1): SimpleIdentifier
         token: x
       rightParenthesis: )
       semicolon: ;
@@ -377,7 +400,9 @@ Block
     AssertStatement
       assertKeyword: assert
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: ParsedUnqualifiedName
+        name: x
+      condition(v1): SimpleIdentifier
         token: x
       comma: ,
       message2: ThrowExpression
@@ -404,7 +429,9 @@ Block
     AssertStatement
       assertKeyword: assert
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: ParsedUnqualifiedName
+        name: x
+      condition(v1): SimpleIdentifier
         token: x
       comma: ,
       message2: SimpleStringLiteral
@@ -429,7 +456,9 @@ Block
     AssertStatement
       assertKeyword: assert
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: ParsedUnqualifiedName
+        name: x
+      condition(v1): SimpleIdentifier
         token: x
       comma: ,
       message2: SimpleStringLiteral
@@ -454,7 +483,9 @@ Block
     AssertStatement
       assertKeyword: assert
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: ParsedUnqualifiedName
+        name: x
+      condition(v1): SimpleIdentifier
         token: x
       rightParenthesis: )
       semicolon: ;
@@ -657,7 +688,9 @@ Block
         rightBracket: }
       whileKeyword: while
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: ParsedUnqualifiedName
+        name: x
+      condition(v1): SimpleIdentifier
         token: x
       rightParenthesis: )
       semicolon: ;
@@ -689,7 +722,9 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: SimpleIdentifier
+                expression2: ParsedUnqualifiedName
+                  name: <empty> <synthetic>
+                expression(v1): SimpleIdentifier
                   token: <empty> <synthetic>
                 semicolon: ; <synthetic>
               ReturnStatement
@@ -732,7 +767,9 @@ Block
   leftBracket: {
   statements
     ExpressionStatement
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: $code
+      expression(v1): SimpleIdentifier
         token: $code
       semicolon: ; <synthetic>
   rightBracket: }
@@ -759,7 +796,9 @@ Block
         identifier(v1): SimpleIdentifier
           token: element
         inKeyword: in
-        iterable2: SimpleIdentifier
+        iterable2: ParsedUnqualifiedName
+          name: list
+        iterable(v1): SimpleIdentifier
           token: list
       rightParenthesis: )
       body: Block
@@ -788,7 +827,9 @@ Block
           keyword: final
           name: external
         inKeyword: in
-        iterable2: SimpleIdentifier
+        iterable2: ParsedUnqualifiedName
+          name: list
+        iterable(v1): SimpleIdentifier
           token: list
       rightParenthesis: )
       body: Block
@@ -817,7 +858,9 @@ Block
           keyword: final
           name: required
         inKeyword: in
-        iterable2: SimpleIdentifier
+        iterable2: ParsedUnqualifiedName
+          name: list
+        iterable(v1): SimpleIdentifier
           token: list
       rightParenthesis: )
       body: Block
@@ -868,7 +911,9 @@ Block
               rightParenthesis: )
           name: element
         inKeyword: in
-        iterable2: SimpleIdentifier
+        iterable2: ParsedUnqualifiedName
+          name: list
+        iterable(v1): SimpleIdentifier
           token: list
       rightParenthesis: )
       body: Block
@@ -919,7 +964,9 @@ Block
               rightParenthesis: )
           name: element
         inKeyword: in
-        iterable2: SimpleIdentifier
+        iterable2: ParsedUnqualifiedName
+          name: list
+        iterable(v1): SimpleIdentifier
           token: list
       rightParenthesis: )
       body: Block
@@ -948,7 +995,9 @@ Block
         identifier(v1): SimpleIdentifier
           token: element
         inKeyword: in
-        iterable2: SimpleIdentifier
+        iterable2: ParsedUnqualifiedName
+          name: list
+        iterable(v1): SimpleIdentifier
           token: list
       rightParenthesis: )
       body: Block
@@ -977,7 +1026,9 @@ Block
         identifier(v1): SimpleIdentifier
           token: element
         inKeyword: in
-        iterable2: SimpleIdentifier
+        iterable2: ParsedUnqualifiedName
+          name: list
+        iterable(v1): SimpleIdentifier
           token: list
       rightParenthesis: )
       body: Block
@@ -1006,12 +1057,16 @@ Block
           metadata
             Annotation
               atSign: @
+              expression: ParsedUnqualifiedName
+                name: A
               name: SimpleIdentifier
                 token: A
           keyword: var
           name: element
         inKeyword: in
-        iterable2: SimpleIdentifier
+        iterable2: ParsedUnqualifiedName
+          name: list
+        iterable(v1): SimpleIdentifier
           token: list
       rightParenthesis: )
       body: Block
@@ -1040,12 +1095,16 @@ Block
           metadata
             Annotation
               atSign: @
+              expression: ParsedUnqualifiedName
+                name: A
               name: SimpleIdentifier
                 token: A
           keyword: var
           name: element
         inKeyword: in
-        iterable2: SimpleIdentifier
+        iterable2: ParsedUnqualifiedName
+          name: list
+        iterable(v1): SimpleIdentifier
           token: list
       rightParenthesis: )
       body: Block
@@ -1075,7 +1134,9 @@ Block
             name: A
           name: element
         inKeyword: in
-        iterable2: SimpleIdentifier
+        iterable2: ParsedUnqualifiedName
+          name: list
+        iterable(v1): SimpleIdentifier
           token: list
       rightParenthesis: )
       body: Block
@@ -1105,7 +1166,9 @@ Block
             name: A
           name: element
         inKeyword: in
-        iterable2: SimpleIdentifier
+        iterable2: ParsedUnqualifiedName
+          name: list
+        iterable(v1): SimpleIdentifier
           token: list
       rightParenthesis: )
       body: Block
@@ -1134,7 +1197,9 @@ Block
           keyword: var
           name: element
         inKeyword: in
-        iterable2: SimpleIdentifier
+        iterable2: ParsedUnqualifiedName
+          name: list
+        iterable(v1): SimpleIdentifier
           token: list
       rightParenthesis: )
       body: Block
@@ -1163,7 +1228,9 @@ Block
           keyword: var
           name: element
         inKeyword: in
-        iterable2: SimpleIdentifier
+        iterable2: ParsedUnqualifiedName
+          name: list
+        iterable(v1): SimpleIdentifier
           token: list
       rightParenthesis: )
       body: Block
@@ -1190,11 +1257,11 @@ Block
       forLoopParts: ForPartsWithExpression
         leftSeparator: ;
         condition2: BinaryOperatorInvocation
-          leftOperand: SimpleIdentifier
-            token: i
+          leftOperand: ParsedUnqualifiedName
+            name: i
           operator: <
-          rightOperand: SimpleIdentifier
-            token: count
+          rightOperand: ParsedUnqualifiedName
+            name: count
           binaryOperator: lessThan
         condition(v1): BinaryExpression
           leftOperand: SimpleIdentifier
@@ -1228,11 +1295,11 @@ Block
       forLoopParts: ForPartsWithExpression
         leftSeparator: ;
         condition2: BinaryOperatorInvocation
-          leftOperand: SimpleIdentifier
-            token: i
+          leftOperand: ParsedUnqualifiedName
+            name: i
           operator: <
-          rightOperand: SimpleIdentifier
-            token: count
+          rightOperand: ParsedUnqualifiedName
+            name: count
           binaryOperator: lessThan
         condition(v1): BinaryExpression
           leftOperand: SimpleIdentifier
@@ -1266,11 +1333,11 @@ Block
       forLoopParts: ForPartsWithExpression
         leftSeparator: ;
         condition2: BinaryOperatorInvocation
-          leftOperand: SimpleIdentifier
-            token: i
+          leftOperand: ParsedUnqualifiedName
+            name: i
           operator: <
-          rightOperand: SimpleIdentifier
-            token: count
+          rightOperand: ParsedUnqualifiedName
+            name: count
           binaryOperator: lessThan
         condition(v1): BinaryExpression
           leftOperand: SimpleIdentifier
@@ -1280,10 +1347,12 @@ Block
             token: count
         rightSeparator: ;
         updaters2
-          PostfixIncrement
-            target: UnqualifiedNameAssignmentTarget
+          IncrementOrDecrementExpression
+            target: ParsedUnqualifiedNameAssignmentTarget
               name: i
             operator: ++
+            operation: increment
+            position: postfix
         updaters(v1)
           PostfixExpression
             operand: SimpleIdentifier
@@ -1314,11 +1383,11 @@ Block
       forLoopParts: ForPartsWithExpression
         leftSeparator: ;
         condition2: BinaryOperatorInvocation
-          leftOperand: SimpleIdentifier
-            token: i
+          leftOperand: ParsedUnqualifiedName
+            name: i
           operator: <
-          rightOperand: SimpleIdentifier
-            token: count
+          rightOperand: ParsedUnqualifiedName
+            name: count
           binaryOperator: lessThan
         condition(v1): BinaryExpression
           leftOperand: SimpleIdentifier
@@ -1328,10 +1397,12 @@ Block
             token: count
         rightSeparator: ;
         updaters2
-          PostfixIncrement
-            target: UnqualifiedNameAssignmentTarget
+          IncrementOrDecrementExpression
+            target: ParsedUnqualifiedNameAssignmentTarget
               name: i
             operator: ++
+            operation: increment
+            position: postfix
         updaters(v1)
           PostfixExpression
             operand: SimpleIdentifier
@@ -1360,21 +1431,23 @@ Block
       forKeyword: for
       leftParenthesis: (
       forLoopParts: ForPartsWithExpression
-        initialization2: PostfixDecrement
-          target: UnqualifiedNameAssignmentTarget
+        initialization2: IncrementOrDecrementExpression
+          target: ParsedUnqualifiedNameAssignmentTarget
             name: i
           operator: --
+          operation: decrement
+          position: postfix
         initialization(v1): PostfixExpression
           operand: SimpleIdentifier
             token: i
           operator: --
         leftSeparator: ;
         condition2: BinaryOperatorInvocation
-          leftOperand: SimpleIdentifier
-            token: i
+          leftOperand: ParsedUnqualifiedName
+            name: i
           operator: <
-          rightOperand: SimpleIdentifier
-            token: count
+          rightOperand: ParsedUnqualifiedName
+            name: count
           binaryOperator: lessThan
         condition(v1): BinaryExpression
           leftOperand: SimpleIdentifier
@@ -1384,10 +1457,12 @@ Block
             token: count
         rightSeparator: ;
         updaters2
-          PostfixIncrement
-            target: UnqualifiedNameAssignmentTarget
+          IncrementOrDecrementExpression
+            target: ParsedUnqualifiedNameAssignmentTarget
               name: i
             operator: ++
+            operation: increment
+            position: postfix
         updaters(v1)
           PostfixExpression
             operand: SimpleIdentifier
@@ -1416,21 +1491,23 @@ Block
       forKeyword: for
       leftParenthesis: (
       forLoopParts: ForPartsWithExpression
-        initialization2: PostfixDecrement
-          target: UnqualifiedNameAssignmentTarget
+        initialization2: IncrementOrDecrementExpression
+          target: ParsedUnqualifiedNameAssignmentTarget
             name: i
           operator: --
+          operation: decrement
+          position: postfix
         initialization(v1): PostfixExpression
           operand: SimpleIdentifier
             token: i
           operator: --
         leftSeparator: ;
         condition2: BinaryOperatorInvocation
-          leftOperand: SimpleIdentifier
-            token: i
+          leftOperand: ParsedUnqualifiedName
+            name: i
           operator: <
-          rightOperand: SimpleIdentifier
-            token: count
+          rightOperand: ParsedUnqualifiedName
+            name: count
           binaryOperator: lessThan
         condition(v1): BinaryExpression
           leftOperand: SimpleIdentifier
@@ -1440,10 +1517,12 @@ Block
             token: count
         rightSeparator: ;
         updaters2
-          PostfixIncrement
-            target: UnqualifiedNameAssignmentTarget
+          IncrementOrDecrementExpression
+            target: ParsedUnqualifiedNameAssignmentTarget
               name: i
             operator: ++
+            operation: increment
+            position: postfix
         updaters(v1)
           PostfixExpression
             operand: SimpleIdentifier
@@ -1542,6 +1621,8 @@ Block
           metadata
             Annotation
               atSign: @
+              expression: ParsedUnqualifiedName
+                name: A
               name: SimpleIdentifier
                 token: A
           keyword: var
@@ -1580,6 +1661,8 @@ Block
           metadata
             Annotation
               atSign: @
+              expression: ParsedUnqualifiedName
+                name: A
               name: SimpleIdentifier
                 token: A
           keyword: var
@@ -1624,11 +1707,11 @@ Block
                 literal: 0
         leftSeparator: ;
         condition2: BinaryOperatorInvocation
-          leftOperand: SimpleIdentifier
-            token: i
+          leftOperand: ParsedUnqualifiedName
+            name: i
           operator: <
-          rightOperand: SimpleIdentifier
-            token: count
+          rightOperand: ParsedUnqualifiedName
+            name: count
           binaryOperator: lessThan
         condition(v1): BinaryExpression
           leftOperand: SimpleIdentifier
@@ -1670,11 +1753,11 @@ Block
                 literal: 0
         leftSeparator: ;
         condition2: BinaryOperatorInvocation
-          leftOperand: SimpleIdentifier
-            token: i
+          leftOperand: ParsedUnqualifiedName
+            name: i
           operator: <
-          rightOperand: SimpleIdentifier
-            token: count
+          rightOperand: ParsedUnqualifiedName
+            name: count
           binaryOperator: lessThan
         condition(v1): BinaryExpression
           leftOperand: SimpleIdentifier
@@ -1716,11 +1799,11 @@ Block
                 literal: 0
         leftSeparator: ;
         condition2: BinaryOperatorInvocation
-          leftOperand: SimpleIdentifier
-            token: i
+          leftOperand: ParsedUnqualifiedName
+            name: i
           operator: <
-          rightOperand: SimpleIdentifier
-            token: count
+          rightOperand: ParsedUnqualifiedName
+            name: count
           binaryOperator: lessThan
         condition(v1): BinaryExpression
           leftOperand: SimpleIdentifier
@@ -1730,10 +1813,12 @@ Block
             token: count
         rightSeparator: ;
         updaters2
-          PostfixIncrement
-            target: UnqualifiedNameAssignmentTarget
+          IncrementOrDecrementExpression
+            target: ParsedUnqualifiedNameAssignmentTarget
               name: i
             operator: ++
+            operation: increment
+            position: postfix
         updaters(v1)
           PostfixExpression
             operand: SimpleIdentifier
@@ -1772,11 +1857,11 @@ Block
                 literal: 0
         leftSeparator: ;
         condition2: BinaryOperatorInvocation
-          leftOperand: SimpleIdentifier
-            token: i
+          leftOperand: ParsedUnqualifiedName
+            name: i
           operator: <
-          rightOperand: SimpleIdentifier
-            token: count
+          rightOperand: ParsedUnqualifiedName
+            name: count
           binaryOperator: lessThan
         condition(v1): BinaryExpression
           leftOperand: SimpleIdentifier
@@ -1786,10 +1871,12 @@ Block
             token: count
         rightSeparator: ;
         updaters2
-          PostfixIncrement
-            target: UnqualifiedNameAssignmentTarget
+          IncrementOrDecrementExpression
+            target: ParsedUnqualifiedNameAssignmentTarget
               name: i
             operator: ++
+            operation: increment
+            position: postfix
         updaters(v1)
           PostfixExpression
             operand: SimpleIdentifier
@@ -1830,15 +1917,17 @@ Block
             VariableDeclaration
               name: j
               equals: =
-              initializer2: SimpleIdentifier
+              initializer2: ParsedUnqualifiedName
+                name: count
+              initializer(v1): SimpleIdentifier
                 token: count
         leftSeparator: ;
         condition2: BinaryOperatorInvocation
-          leftOperand: SimpleIdentifier
-            token: i
+          leftOperand: ParsedUnqualifiedName
+            name: i
           operator: <
-          rightOperand: SimpleIdentifier
-            token: j
+          rightOperand: ParsedUnqualifiedName
+            name: j
           binaryOperator: lessThan
         condition(v1): BinaryExpression
           leftOperand: SimpleIdentifier
@@ -1848,14 +1937,18 @@ Block
             token: j
         rightSeparator: ;
         updaters2
-          PostfixIncrement
-            target: UnqualifiedNameAssignmentTarget
+          IncrementOrDecrementExpression
+            target: ParsedUnqualifiedNameAssignmentTarget
               name: i
             operator: ++
-          PostfixDecrement
-            target: UnqualifiedNameAssignmentTarget
+            operation: increment
+            position: postfix
+          IncrementOrDecrementExpression
+            target: ParsedUnqualifiedNameAssignmentTarget
               name: j
             operator: --
+            operation: decrement
+            position: postfix
         updaters(v1)
           PostfixExpression
             operand: SimpleIdentifier
@@ -1900,15 +1993,17 @@ Block
             VariableDeclaration
               name: j
               equals: =
-              initializer2: SimpleIdentifier
+              initializer2: ParsedUnqualifiedName
+                name: count
+              initializer(v1): SimpleIdentifier
                 token: count
         leftSeparator: ;
         condition2: BinaryOperatorInvocation
-          leftOperand: SimpleIdentifier
-            token: i
+          leftOperand: ParsedUnqualifiedName
+            name: i
           operator: <
-          rightOperand: SimpleIdentifier
-            token: j
+          rightOperand: ParsedUnqualifiedName
+            name: j
           binaryOperator: lessThan
         condition(v1): BinaryExpression
           leftOperand: SimpleIdentifier
@@ -1918,14 +2013,18 @@ Block
             token: j
         rightSeparator: ;
         updaters2
-          PostfixIncrement
-            target: UnqualifiedNameAssignmentTarget
+          IncrementOrDecrementExpression
+            target: ParsedUnqualifiedNameAssignmentTarget
               name: i
             operator: ++
-          PostfixDecrement
-            target: UnqualifiedNameAssignmentTarget
+            operation: increment
+            position: postfix
+          IncrementOrDecrementExpression
+            target: ParsedUnqualifiedNameAssignmentTarget
               name: j
             operator: --
+            operation: decrement
+            position: postfix
         updaters(v1)
           PostfixExpression
             operand: SimpleIdentifier
@@ -1969,10 +2068,12 @@ Block
         leftSeparator: ;
         rightSeparator: ;
         updaters2
-          PostfixIncrement
-            target: UnqualifiedNameAssignmentTarget
+          IncrementOrDecrementExpression
+            target: ParsedUnqualifiedNameAssignmentTarget
               name: i
             operator: ++
+            operation: increment
+            position: postfix
         updaters(v1)
           PostfixExpression
             operand: SimpleIdentifier
@@ -2012,10 +2113,12 @@ Block
         leftSeparator: ;
         rightSeparator: ;
         updaters2
-          PostfixIncrement
-            target: UnqualifiedNameAssignmentTarget
+          IncrementOrDecrementExpression
+            target: ParsedUnqualifiedNameAssignmentTarget
               name: i
             operator: ++
+            operation: increment
+            position: postfix
         updaters(v1)
           PostfixExpression
             operand: SimpleIdentifier
@@ -2047,10 +2150,12 @@ Block
         leftSeparator: ;
         rightSeparator: ;
         updaters2
-          PostfixIncrement
-            target: UnqualifiedNameAssignmentTarget
+          IncrementOrDecrementExpression
+            target: ParsedUnqualifiedNameAssignmentTarget
               name: i
             operator: ++
+            operation: increment
+            position: postfix
         updaters(v1)
           PostfixExpression
             operand: SimpleIdentifier
@@ -2082,10 +2187,12 @@ Block
         leftSeparator: ;
         rightSeparator: ;
         updaters2
-          PostfixIncrement
-            target: UnqualifiedNameAssignmentTarget
+          IncrementOrDecrementExpression
+            target: ParsedUnqualifiedNameAssignmentTarget
               name: i
             operator: ++
+            operation: increment
+            position: postfix
         updaters(v1)
           PostfixExpression
             operand: SimpleIdentifier
@@ -2134,8 +2241,8 @@ Block
           body: ExpressionFunctionBody
             functionDefinition: =>
             expression2: BinaryOperatorInvocation
-              leftOperand: SimpleIdentifier
-                token: p
+              leftOperand: ParsedUnqualifiedName
+                name: p
               operator: *
               rightOperand: IntegerLiteral
                 literal: 2
@@ -2192,8 +2299,8 @@ Block
           body: ExpressionFunctionBody
             functionDefinition: =>
             expression2: BinaryOperatorInvocation
-              leftOperand: SimpleIdentifier
-                token: p
+              leftOperand: ParsedUnqualifiedName
+                name: p
               operator: *
               rightOperand: IntegerLiteral
                 literal: 2
@@ -2248,8 +2355,8 @@ Block
           body: ExpressionFunctionBody
             functionDefinition: =>
             expression2: BinaryOperatorInvocation
-              leftOperand: SimpleIdentifier
-                token: p
+              leftOperand: ParsedUnqualifiedName
+                name: p
               operator: *
               rightOperand: IntegerLiteral
                 literal: 2
@@ -2280,7 +2387,9 @@ Block
     IfStatement
       ifKeyword: if
       leftParenthesis: (
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: x
+      expression(v1): SimpleIdentifier
         token: x
       rightParenthesis: )
       thenStatement: Block
@@ -2340,28 +2449,54 @@ Block
     IfStatement
       ifKeyword: if
       leftParenthesis: (
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: x
+      expression(v1): SimpleIdentifier
         token: x
       rightParenthesis: )
       thenStatement: ExpressionStatement
-        expression2: MethodInvocation
+        expression2: ParsedValueArguments
+          operand: ParsedUnqualifiedName
+            name: f
+          argumentList: ArgumentList
+            leftParenthesis: (
+            arguments2
+              ParsedUnqualifiedName
+                name: x
+            arguments(v1)
+              SimpleIdentifier
+                token: x
+            rightParenthesis: )
+        expression(v1): MethodInvocation
           methodName: SimpleIdentifier
             token: f
           argumentList: ArgumentList
             leftParenthesis: (
-            arguments2
+            arguments
               SimpleIdentifier
                 token: x
             rightParenthesis: )
         semicolon: ;
       elseKeyword: else
       elseStatement: ExpressionStatement
-        expression2: MethodInvocation
+        expression2: ParsedValueArguments
+          operand: ParsedUnqualifiedName
+            name: f
+          argumentList: ArgumentList
+            leftParenthesis: (
+            arguments2
+              ParsedUnqualifiedName
+                name: y
+            arguments(v1)
+              SimpleIdentifier
+                token: y
+            rightParenthesis: )
+        expression(v1): MethodInvocation
           methodName: SimpleIdentifier
             token: f
           argumentList: ArgumentList
             leftParenthesis: (
-            arguments2
+            arguments
               SimpleIdentifier
                 token: y
             rightParenthesis: )
@@ -2384,7 +2519,9 @@ Block
     IfStatement
       ifKeyword: if
       leftParenthesis: (
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: x
+      expression(v1): SimpleIdentifier
         token: x
       rightParenthesis: )
       thenStatement: Block
@@ -2408,16 +2545,30 @@ Block
     IfStatement
       ifKeyword: if
       leftParenthesis: (
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: x
+      expression(v1): SimpleIdentifier
         token: x
       rightParenthesis: )
       thenStatement: ExpressionStatement
-        expression2: MethodInvocation
+        expression2: ParsedValueArguments
+          operand: ParsedUnqualifiedName
+            name: f
+          argumentList: ArgumentList
+            leftParenthesis: (
+            arguments2
+              ParsedUnqualifiedName
+                name: x
+            arguments(v1)
+              SimpleIdentifier
+                token: x
+            rightParenthesis: )
+        expression(v1): MethodInvocation
           methodName: SimpleIdentifier
             token: f
           argumentList: ArgumentList
             leftParenthesis: (
-            arguments2
+            arguments
               SimpleIdentifier
                 token: x
             rightParenthesis: )
@@ -2710,16 +2861,23 @@ Block
   leftBracket: {
   statements
     ExpressionStatement
-      expression2: MethodInvocation
-        target2: ConstructorInvocation
-          keyword: new
-          constructorReference: ConstructorReference2
-            typeReference: ConstructorTypeReference
-              name: C
-          argumentList: ArgumentList
-            leftParenthesis: (
-            rightParenthesis: )
-        target(v1): InstanceCreationExpression
+      expression2: ParsedValueArguments
+        operand: ParsedNameAccess
+          operand: ConstructorInvocation
+            keyword: new
+            constructorReference: ConstructorReference2
+              typeReference: ConstructorTypeReference
+                name: C
+            argumentList: ArgumentList
+              leftParenthesis: (
+              rightParenthesis: )
+          operator: .
+          name: m
+        argumentList: ArgumentList
+          leftParenthesis: (
+          rightParenthesis: )
+      expression(v1): MethodInvocation
+        target: InstanceCreationExpression
           keyword: new
           constructorName: ConstructorName
             type: NamedType
@@ -2842,7 +3000,7 @@ Block
   statements
     ExpressionStatement
       expression2: DirectAssignment
-        target: IndexAssignmentTarget
+        target: ReceiverIndexAssignmentTarget
           receiver: FunctionExpression
             parameters: FormalParameterList
               leftParenthesis: (
@@ -2892,7 +3050,13 @@ Block
   leftBracket: {
   statements
     ExpressionStatement
-      expression2: MethodInvocation
+      expression2: ParsedValueArguments
+        operand: ParsedUnqualifiedName
+          name: f
+        argumentList: ArgumentList
+          leftParenthesis: (
+          rightParenthesis: )
+      expression(v1): MethodInvocation
         methodName: SimpleIdentifier
           token: f
         argumentList: ArgumentList
@@ -2917,8 +3081,8 @@ Block
   leftBracket: {
   statements
     ExpressionStatement
-      expression2: FunctionExpressionInvocation
-        function2: FunctionExpression
+      expression2: CallInvocation
+        receiver: FunctionExpression
           parameters: FormalParameterList
             leftParenthesis: (
             requiredPositionalFormalParameters
@@ -2937,11 +3101,11 @@ Block
                 ReturnStatement
                   returnKeyword: return
                   expression2: BinaryOperatorInvocation
-                    leftOperand: SimpleIdentifier
-                      token: a
+                    leftOperand: ParsedUnqualifiedName
+                      name: a
                     operator: +
-                    rightOperand: SimpleIdentifier
-                      token: a
+                    rightOperand: ParsedUnqualifiedName
+                      name: a
                     binaryOperator: add
                   expression(v1): BinaryExpression
                     leftOperand: SimpleIdentifier
@@ -2954,6 +3118,33 @@ Block
         argumentList: ArgumentList
           leftParenthesis: (
           arguments2
+            IntegerLiteral
+              literal: 3
+          rightParenthesis: )
+      expression(v1): FunctionExpressionInvocation
+        function: FunctionExpression
+          parameters: FormalParameterList
+            leftParenthesis: (
+            parameter: RegularFormalParameter
+              name: a
+            rightParenthesis: )
+          body: BlockFunctionBody
+            block: Block
+              leftBracket: {
+              statements
+                ReturnStatement
+                  returnKeyword: return
+                  expression: BinaryExpression
+                    leftOperand: SimpleIdentifier
+                      token: a
+                    operator: +
+                    rightOperand: SimpleIdentifier
+                      token: a
+                  semicolon: ;
+              rightBracket: }
+        argumentList: ArgumentList
+          leftParenthesis: (
+          arguments
             IntegerLiteral
               literal: 3
           rightParenthesis: )
@@ -3049,8 +3240,17 @@ Block
   leftBracket: {
   statements
     ExpressionStatement
-      expression2: MethodInvocation
-        target2: SimpleIdentifier
+      expression2: ParsedValueArguments
+        operand: ParsedNameAccess
+          operand: ParsedUnqualifiedName
+            name: library
+          operator: .
+          name: getName
+        argumentList: ArgumentList
+          leftParenthesis: (
+          rightParenthesis: )
+      expression(v1): MethodInvocation
+        target: SimpleIdentifier
           token: library
         operator: .
         methodName: SimpleIdentifier
@@ -3095,7 +3295,12 @@ Block
   statements
     ExpressionStatement
       expression2: AsExpression
-        expression2: PrefixedIdentifier
+        expression2: ParsedNameAccess
+          operand: ParsedUnqualifiedName
+            name: double
+          operator: .
+          name: nan
+        expression(v1): PrefixedIdentifier
           prefix: SimpleIdentifier
             token: double
           period: .
@@ -3847,7 +4052,9 @@ Block
           colon: :
       statement: ReturnStatement
         returnKeyword: return
-        expression2: SimpleIdentifier
+        expression2: ParsedUnqualifiedName
+          name: x
+        expression(v1): SimpleIdentifier
           token: x
         semicolon: ;
   rightBracket: }
@@ -3867,7 +4074,9 @@ Block
   statements
     ReturnStatement
       returnKeyword: return
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: x
+      expression(v1): SimpleIdentifier
         token: x
       semicolon: ;
   rightBracket: }
@@ -3893,7 +4102,9 @@ Block
           colon: :
       statement: ReturnStatement
         returnKeyword: return
-        expression2: SimpleIdentifier
+        expression2: ParsedUnqualifiedName
+          name: x
+        expression(v1): SimpleIdentifier
           token: x
         semicolon: ;
   rightBracket: }
@@ -3917,7 +4128,9 @@ Block
     SwitchStatement
       switchKeyword: switch
       leftParenthesis: (
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: a
+      expression(v1): SimpleIdentifier
         token: a
       rightParenthesis: )
       leftBracket: {
@@ -3954,7 +4167,9 @@ Block
     SwitchStatement
       switchKeyword: switch
       leftParenthesis: (
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: a
+      expression(v1): SimpleIdentifier
         token: a
       rightParenthesis: )
       leftBracket: {
@@ -3982,7 +4197,9 @@ Block
     SwitchStatement
       switchKeyword: switch
       leftParenthesis: (
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: a
+      expression(v1): SimpleIdentifier
         token: a
       rightParenthesis: )
       leftBracket: {
@@ -4032,7 +4249,9 @@ Block
     SwitchStatement
       switchKeyword: switch
       leftParenthesis: (
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: a
+      expression(v1): SimpleIdentifier
         token: a
       rightParenthesis: )
       leftBracket: {
@@ -4087,7 +4306,9 @@ Block
     SwitchStatement
       switchKeyword: switch
       leftParenthesis: (
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: a
+      expression(v1): SimpleIdentifier
         token: a
       rightParenthesis: )
       leftBracket: {
@@ -4130,7 +4351,9 @@ Block
     SwitchStatement
       switchKeyword: switch
       leftParenthesis: (
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: a
+      expression(v1): SimpleIdentifier
         token: a
       rightParenthesis: )
       leftBracket: {
@@ -4182,7 +4405,9 @@ Block
     SwitchStatement
       switchKeyword: switch
       leftParenthesis: (
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: a
+      expression(v1): SimpleIdentifier
         token: a
       rightParenthesis: )
       leftBracket: {
@@ -4196,7 +4421,13 @@ Block
           colon: :
           statements
             ExpressionStatement
-              expression2: MethodInvocation
+              expression2: ParsedValueArguments
+                operand: ParsedUnqualifiedName
+                  name: f
+                argumentList: ArgumentList
+                  leftParenthesis: (
+                  rightParenthesis: )
+              expression(v1): MethodInvocation
                 methodName: SimpleIdentifier
                   token: f
                 argumentList: ArgumentList
@@ -4209,7 +4440,13 @@ Block
                   name: l1
                   colon: :
               statement: ExpressionStatement
-                expression2: MethodInvocation
+                expression2: ParsedValueArguments
+                  operand: ParsedUnqualifiedName
+                    name: g
+                  argumentList: ArgumentList
+                    leftParenthesis: (
+                    rightParenthesis: )
+                expression(v1): MethodInvocation
                   methodName: SimpleIdentifier
                     token: g
                   argumentList: ArgumentList
@@ -4645,7 +4882,7 @@ var x = null;
 const a = 0;
 ''');
     var node =
-        (parseResult.findNode.unit.declarations.last
+        (parseResult.findNode.unit.declarations2.last
                 as TopLevelVariableDeclaration)
             .variables;
     assertParsedNodeText(node, r'''
@@ -4666,7 +4903,7 @@ var x = null;
 const A a;
 ''');
     var node =
-        (parseResult.findNode.unit.declarations.last
+        (parseResult.findNode.unit.declarations2.last
                 as TopLevelVariableDeclaration)
             .variables;
     assertParsedNodeText(node, r'''
@@ -4686,7 +4923,7 @@ var x = null;
 final a;
 ''');
     var node =
-        (parseResult.findNode.unit.declarations.last
+        (parseResult.findNode.unit.declarations2.last
                 as TopLevelVariableDeclaration)
             .variables;
     assertParsedNodeText(node, r'''
@@ -4704,7 +4941,7 @@ var x = null;
 final A a;
 ''');
     var node =
-        (parseResult.findNode.unit.declarations.last
+        (parseResult.findNode.unit.declarations2.last
                 as TopLevelVariableDeclaration)
             .variables;
     assertParsedNodeText(node, r'''
@@ -4724,7 +4961,7 @@ var x = null;
 A a, b, c;
 ''');
     var node =
-        (parseResult.findNode.unit.declarations.last
+        (parseResult.findNode.unit.declarations2.last
                 as TopLevelVariableDeclaration)
             .variables;
     assertParsedNodeText(node, r'''
@@ -4747,7 +4984,7 @@ var x = null;
 A a;
 ''');
     var node =
-        (parseResult.findNode.unit.declarations.last
+        (parseResult.findNode.unit.declarations2.last
                 as TopLevelVariableDeclaration)
             .variables;
     assertParsedNodeText(node, r'''
@@ -4766,7 +5003,7 @@ var x = null;
 var a, b, c;
 ''');
     var node =
-        (parseResult.findNode.unit.declarations.last
+        (parseResult.findNode.unit.declarations2.last
                 as TopLevelVariableDeclaration)
             .variables;
     assertParsedNodeText(node, r'''
@@ -4788,7 +5025,7 @@ var x = null;
 var a;
 ''');
     var node =
-        (parseResult.findNode.unit.declarations.last
+        (parseResult.findNode.unit.declarations2.last
                 as TopLevelVariableDeclaration)
             .variables;
     assertParsedNodeText(node, r'''
@@ -4862,7 +5099,9 @@ Block
     WhileStatement
       whileKeyword: while
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: ParsedUnqualifiedName
+        name: x
+      condition(v1): SimpleIdentifier
         token: x
       rightParenthesis: )
       body: Block
@@ -4886,7 +5125,9 @@ Block
     YieldStatement
       yieldKeyword: yield
       star: *
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: x
+      expression(v1): SimpleIdentifier
         token: x
       semicolon: ;
   rightBracket: }
@@ -4906,7 +5147,9 @@ Block
   statements
     YieldStatement
       yieldKeyword: yield
-      expression2: SimpleIdentifier
+      expression2: ParsedUnqualifiedName
+        name: x
+      expression(v1): SimpleIdentifier
         token: x
       semicolon: ;
   rightBracket: }

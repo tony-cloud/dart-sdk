@@ -39,6 +39,7 @@ import 'package:analyzer/src/dart/element/type_schema.dart';
 import 'package:analyzer/src/dart/element/type_system.dart';
 import 'package:analyzer/src/dart/resolver/annotation_resolver.dart';
 import 'package:analyzer/src/dart/resolver/assignment_expression_resolver.dart';
+import 'package:analyzer/src/dart/resolver/ast_rewrite.dart';
 import 'package:analyzer/src/dart/resolver/binary_expression_resolver.dart';
 import 'package:analyzer/src/dart/resolver/body_inference_context.dart';
 import 'package:analyzer/src/dart/resolver/constructor_invocation_resolver.dart';
@@ -56,11 +57,9 @@ import 'package:analyzer/src/dart/resolver/lexical_lookup.dart';
 import 'package:analyzer/src/dart/resolver/list_pattern_resolver.dart';
 import 'package:analyzer/src/dart/resolver/logical_not_resolver.dart';
 import 'package:analyzer/src/dart/resolver/null_assertion_expression_resolver.dart';
-import 'package:analyzer/src/dart/resolver/prefixed_identifier_resolver.dart';
 import 'package:analyzer/src/dart/resolver/property_element_resolver.dart';
 import 'package:analyzer/src/dart/resolver/record_literal_resolver.dart';
 import 'package:analyzer/src/dart/resolver/shared_type_analyzer.dart';
-import 'package:analyzer/src/dart/resolver/simple_identifier_resolver.dart';
 import 'package:analyzer/src/dart/resolver/this_lookup.dart';
 import 'package:analyzer/src/dart/resolver/type_property_resolver.dart';
 import 'package:analyzer/src/dart/resolver/typed_literal_resolver.dart';
@@ -83,6 +82,7 @@ import 'package:analyzer/src/generated/element_resolver.dart';
 import 'package:analyzer/src/generated/error_detection_helpers.dart';
 import 'package:analyzer/src/generated/inference_log.dart';
 import 'package:analyzer/src/generated/static_type_analyzer.dart';
+import 'package:analyzer/src/generated/super_context.dart';
 import 'package:analyzer/src/generated/utilities_dart.dart';
 import 'package:analyzer/src/generated/variable_type_provider.dart';
 import 'package:analyzer/src/util/ast_data_extractor.dart';
@@ -228,14 +228,12 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   late final BinaryExpressionResolver _binaryExpressionResolver;
   late final ConstructorTearOffResolver _constructorTearOffResolver =
       ConstructorTearOffResolver(this);
-  late final FunctionExpressionInvocationResolver
-  functionExpressionInvocationResolver;
+  late final CallInvocationResolver callInvocationResolver;
   late final FunctionExpressionResolver _functionExpressionResolver;
   late final ForResolver _forResolver;
   late final IncrementOrDecrementResolver _incrementOrDecrementResolver;
   late final LogicalNotResolver _logicalNotResolver;
   late final NullAssertionExpressionResolver _nullAssertionExpressionResolver;
-  late final PrefixedIdentifierResolver _prefixedIdentifierResolver;
   late final UnaryOperatorInvocationResolver _unaryOperatorInvocationResolver;
   late final VariableDeclarationResolver _variableDeclarationResolver;
   late final YieldStatementResolver _yieldStatementResolver;
@@ -262,6 +260,10 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   /// If there is no `this` binding, `null`.
   TypeImpl? _unpromotedThisType;
 
+  /// Whether the code currently being resolved can access `this` without a
+  /// compile-time error.
+  bool _isThisAccessible = false;
+
   /// The cascade whose section is currently being resolved.
   CascadeExpressionImpl? _activeCascadeExpression;
 
@@ -271,9 +273,6 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
 
   late final ConstructorInvocationResolver constructorInvocationResolver =
       ConstructorInvocationResolver(this);
-
-  late final SimpleIdentifierResolver _simpleIdentifierResolver =
-      SimpleIdentifierResolver(this);
 
   late final PropertyElementResolver _propertyElementResolver =
       PropertyElementResolver(this);
@@ -376,9 +375,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
           : null,
     );
     _binaryExpressionResolver = BinaryExpressionResolver(resolver: this);
-    functionExpressionInvocationResolver = FunctionExpressionInvocationResolver(
-      resolver: this,
-    );
+    callInvocationResolver = CallInvocationResolver(resolver: this);
     _functionExpressionResolver = FunctionExpressionResolver(resolver: this);
     _forResolver = ForResolver(resolver: this);
     _incrementOrDecrementResolver = IncrementOrDecrementResolver(
@@ -386,7 +383,6 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     );
     _logicalNotResolver = LogicalNotResolver(this);
     _nullAssertionExpressionResolver = NullAssertionExpressionResolver(this);
-    _prefixedIdentifierResolver = PrefixedIdentifierResolver(this);
     _unaryOperatorInvocationResolver = UnaryOperatorInvocationResolver(this);
     _variableDeclarationResolver = VariableDeclarationResolver(
       resolver: this,
@@ -420,6 +416,10 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
 
   bool get isInferenceUpdate1Enabled =>
       _featureSet.isEnabled(Feature.inference_update_1);
+
+  /// Whether the code currently being resolved can access `this` without a
+  /// compile-time error.
+  bool get isThisAccessible => _isThisAccessible;
 
   /// Return the object providing promoted or declared types of variables.
   LocalVariableTypeProvider get localVariableTypeProvider {
@@ -475,6 +475,30 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     );
   }
 
+  /// Resolves an instance receiver without treating superclass dispatch as a
+  /// value-producing expression.
+  InstanceReceiverImpl analyzeInstanceReceiver(
+    InstanceReceiverImpl receiver, {
+    TypeImpl contextType = UnknownInferredType.instance,
+    bool continueNullShorting = false,
+  }) {
+    switch (receiver) {
+      case ExtensionOverride2Impl():
+        visitExtensionOverride2(receiver);
+        return receiver;
+      case SuperReferenceImpl():
+        visitSuperReference(receiver);
+        return receiver;
+      case ExpressionImpl():
+        analyzeExpression(
+          receiver,
+          SharedTypeSchemaView(contextType),
+          continueNullShorting: continueNullShorting,
+        );
+        return popRewrite()!;
+    }
+  }
+
   List<SharedPatternField> buildSharedPatternFields(
     List<PatternFieldImpl> fields, {
     required bool mustBeNamed,
@@ -506,6 +530,18 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         pattern: field.pattern,
       );
     }).toList();
+  }
+
+  /// The receiver used for member lookup within [cascade].
+  ///
+  /// An invalid extension override still selects extension members for recovery;
+  /// its enclosing expression retains the invalid value type of the target.
+  InstanceReceiverImpl cascadeReceiver(CascadeExpressionImpl cascade) {
+    return switch (cascade.target2) {
+      InvalidExtensionOverrideExpressionImpl(:var extensionOverride) =>
+        extensionOverride,
+      var target => target,
+    };
   }
 
   /// Verify that the arguments in the given [argumentList] can be assigned to
@@ -644,25 +680,6 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     }
   }
 
-  void checkReadOfNotAssignedLocalVariable(
-    SimpleIdentifier node,
-    Element? element,
-  ) {
-    if (!flowAnalysis.isActive) {
-      return;
-    }
-
-    if (!node.inGetterContext()) {
-      return;
-    }
-
-    _checkReadOfNotAssignedLocalVariable(
-      node,
-      name: node.name,
-      element: element,
-    );
-  }
-
   void checkReadOfNotAssignedLocalVariable2(
     AstNode node, {
     required String name,
@@ -731,7 +748,9 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     covariant CollectionElementImpl element,
     covariant CollectionLiteralContext? context,
   ) {
+    flowAnalysis.flow?.checkOffset(element.offset);
     element.resolveElement(this, context);
+    flowAnalysis.flow?.checkOffset(element.end);
     popRewrite();
   }
 
@@ -747,6 +766,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     // https://github.com/dart-lang/sdk/issues/62942.
     // TODO(paulberry): address this.
 
+    flowAnalysis.flow?.checkOffset(expression.offset);
     int? stackDepth;
     assert(() {
       stackDepth = rewriteStackDepth;
@@ -759,30 +779,23 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.assertExpressionWasRecorded(expression);
     assert(rewriteStackDepth == stackDepth! + 1);
     var replacementExpression = peekRewrite()!;
-    assert(
-      identical(_replacements[expression] ?? expression, replacementExpression),
-    );
+    assert(() {
+      // A single dispatch can compose multiple expression rewrites.
+      AstNode expectedReplacement = expression;
+      while (true) {
+        var replacement = _replacements[expectedReplacement];
+        if (replacement == null) break;
+        expectedReplacement = replacement;
+      }
+      return identical(expectedReplacement, replacementExpression);
+    }());
     var staticType = replacementExpression.staticType;
     if (staticType == null) {
-      var shouldHaveType = true;
-      if (replacementExpression is ExtensionOverride) {
-        shouldHaveType = false;
-      } else if (replacementExpression is IdentifierImpl) {
-        var element = replacementExpression.element;
-        if (element is ExtensionElement ||
-            element is InterfaceElement ||
-            element is PrefixElement ||
-            element is TypeAliasElement) {
-          shouldHaveType = false;
-        }
-      }
-      if (shouldHaveType) {
-        assert(
-          false,
-          'No static type for: '
-          '(${replacementExpression.runtimeType}) $replacementExpression',
-        );
-      }
+      assert(
+        false,
+        'No static type for: '
+        '(${replacementExpression.runtimeType}) $replacementExpression',
+      );
       staticType = operations.unknownType.unwrapTypeSchemaView();
     }
     var flowAnalysisInfo = flowAnalysis.getExpressionInfo(expression);
@@ -800,6 +813,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       );
       return true;
     }());
+    flowAnalysis.flow?.checkOffset(expression.end);
     return ExpressionTypeAnalysisResult(
       type: SharedTypeView(staticType),
       flowAnalysisInfo: flowAnalysisInfo,
@@ -808,6 +822,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
 
   @override
   PatternResult dispatchPattern(SharedMatchContext context, AstNodeImpl node) {
+    flowAnalysis.flow?.checkOffset(node.offset);
     shared.PatternResult analysisResult;
     if (node is DartPatternImpl) {
       analysisResult = node.resolvePattern(this, context);
@@ -826,6 +841,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       popRewrite();
       // Stack: ()
     }
+    flowAnalysis.flow?.checkOffset(node.end);
     return analysisResult;
   }
 
@@ -836,7 +852,9 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
 
   @override
   void dispatchStatement(Statement statement) {
+    flowAnalysis.flow?.checkOffset(statement.offset);
     statement.accept2(this);
+    flowAnalysis.flow?.checkOffset(statement.endToken.offset);
   }
 
   @override
@@ -887,16 +905,10 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }
 
   @override
-  int expressionEndOffset(ExpressionImpl expression) {
-    // TODO(paulberry): implement.
-    return 0;
-  }
+  int expressionEndOffset(ExpressionImpl expression) => expression.end;
 
   @override
-  int expressionStartOffset(ExpressionImpl expression) {
-    // TODO(paulberry): implement.
-    return 0;
-  }
+  int expressionStartOffset(ExpressionImpl expression) => expression.offset;
 
   @override
   void finishExpressionCase(
@@ -996,8 +1008,13 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         pattern: guardedPattern.pattern,
         guard: guardedPattern.whenClause?.expression2,
         variables: guardedPattern.variables,
+        beginAlternativeOffset: guardedPattern.offset,
+        finishJoinedPatternVariablesOffset: guardedPattern.pattern.end,
+        endAlternativeOffset: guardedPattern.end,
       ),
       expression: case_.expression2,
+      beginAlternativeOffset: guardedPattern.offset,
+      endAlternativeOffset: guardedPattern.end,
     );
   }
 
@@ -1012,16 +1029,32 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     CaseHeadOrDefaultInfo<AstNodeImpl, ExpressionImpl, PromotableElementImpl>
     ofMember(SwitchMemberImpl member) {
       switch (member) {
-        case SwitchCaseImpl(:var expression2):
-          return CaseHeadInfo(pattern: expression2, variables: {});
-        case SwitchPatternCaseImpl(:var guardedPattern):
+        case SwitchCaseImpl(:var expression2, :var keyword, :var colon):
+          return CaseHeadInfo(
+            pattern: expression2,
+            variables: {},
+            beginAlternativeOffset: keyword.offset,
+            finishJoinedPatternVariablesOffset: colon.offset,
+            endAlternativeOffset: colon.offset,
+          );
+        case SwitchPatternCaseImpl(
+          :var guardedPattern,
+          :var keyword,
+          :var colon,
+        ):
           return CaseHeadInfo(
             pattern: guardedPattern.pattern,
             variables: guardedPattern.variables,
             guard: guardedPattern.whenClause?.expression2,
+            beginAlternativeOffset: keyword.offset,
+            finishJoinedPatternVariablesOffset: guardedPattern.pattern.end,
+            endAlternativeOffset: colon.offset,
           );
-        case SwitchDefaultImpl():
-          return CaseDefaultInfo();
+        case SwitchDefaultImpl(:var keyword, :var colon):
+          return CaseDefaultInfo(
+            beginAlternativeOffset: keyword.offset,
+            endAlternativeOffset: colon.offset,
+          );
       }
     }
 
@@ -1031,6 +1064,9 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       body: group.statements,
       variables: group.variables,
       hasLabels: group.hasLabels,
+      endOffset: index + 1 < node.memberGroups.length
+          ? node.memberGroups[index + 1].members.first.offset
+          : node.rightBracket.offset,
     );
   }
 
@@ -1208,20 +1244,17 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }
 
   /// If generic function instantiation should be performed on `expression`,
-  /// inserts a [FunctionReference] node which wraps [expression].
+  /// inserts an [ImplicitFunctionInstantiation] node wrapping [expression].
   ///
-  /// If an [FunctionReference] is inserted, returns it; otherwise, returns
+  /// If an instantiation is inserted, returns it; otherwise, returns
   /// [expression].
   ExpressionImpl insertGenericFunctionInstantiation(
     Expression expression, {
     required TypeImpl contextType,
   }) {
     expression as ExpressionImpl;
-    if (!isConstructorTearoffsEnabled) {
-      // Temporarily, only create [ImplicitCallReference] nodes under the
-      // 'constructor-tearoffs' feature.
-      // TODO(srawlins): When we are ready to make a breaking change release to
-      // the analyzer package, remove this exception.
+    var isLegacy = !isConstructorTearoffsEnabled;
+    if (isLegacy && expression is! NameExpressionImpl) {
       return expression;
     }
 
@@ -1235,7 +1268,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       return expression;
     }
 
-    var context = typeSystem.flatten(contextType);
+    var context = isLegacy ? contextType : typeSystem.flatten(contextType);
     if (context is! FunctionTypeImpl || context.typeParameters.isNotEmpty) {
       return expression;
     }
@@ -1245,9 +1278,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       staticType,
       diagnosticReporter: diagnosticReporter,
       errorNode: expression,
-      // If the constructor-tearoffs feature is enabled, then so is
-      // generic-metadata.
-      genericMetadataIsEnabled: true,
+      genericMetadataIsEnabled: genericMetadataIsEnabled,
       inferenceUsingBoundsIsEnabled: inferenceUsingBoundsIsEnabled,
       strictInference: analysisOptions.strictInference,
       strictCasts: analysisOptions.strictCasts,
@@ -1255,30 +1286,26 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       dataForTesting: inferenceHelper.dataForTesting,
       nodeForTesting: expression,
     );
-    if (typeArgumentTypes.isNotEmpty) {
-      staticType = staticType.instantiate(typeArgumentTypes);
+    if (typeArgumentTypes.isEmpty) {
+      return expression;
     }
 
-    var parent = expression.parent2;
-    var genericFunctionInstantiation = FunctionReferenceImpl(
-      function2: expression,
-      typeArguments: null,
-    );
-    replaceExpression(expression, genericFunctionInstantiation, parent: parent);
+    return wrapFunctionInstantiation(expression, typeArgumentTypes);
+  }
 
-    genericFunctionInstantiation.typeArgumentTypes = typeArgumentTypes;
-    genericFunctionInstantiation.setPseudoExpressionStaticType(staticType);
-
-    return genericFunctionInstantiation;
+  /// The type used for member lookup, which is not a value type on `super`.
+  TypeImpl instanceReceiverType(InstanceReceiverImpl receiver) {
+    return switch (receiver) {
+      ExpressionImpl() => receiver.typeOrThrow,
+      SuperReferenceImpl() => superLookupType(receiver),
+      ExtensionOverride2Impl() =>
+        receiver.extendedType ?? InvalidTypeImpl.instance,
+    };
   }
 
   @override
-  bool isDotShorthand(ExpressionImpl node) {
-    if (node is DotShorthandMixin) {
-      return node.isDotShorthand;
-    }
-    return false;
-  }
+  bool isDotShorthand(ExpressionImpl node) =>
+      node is ParsedDotShorthandExpressionImpl;
 
   @override
   bool isLegacySwitchExhaustive(AstNode node, SharedTypeView expressionType) =>
@@ -1311,16 +1338,10 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }
 
   @override
-  int patternEndOffset(DartPatternImpl pattern) {
-    // TODO(paulberry): implement.
-    return 0;
-  }
+  int patternEndOffset(DartPatternImpl pattern) => pattern.end;
 
   @override
-  int patternStartOffset(DartPatternImpl pattern) {
-    // TODO(paulberry): implement.
-    return 0;
-  }
+  int patternStartOffset(DartPatternImpl pattern) => pattern.offset;
 
   /// Examines the top entry of [_rewriteStack] but does not pop it.
   ExpressionImpl? peekRewrite() => _rewriteStack.last;
@@ -1468,7 +1489,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     }
     return _propertyElementResolver.resolveCascadeIndex(
       node: node,
-      receiver: cascade.target2,
+      receiver: cascadeReceiver(cascade),
       isNullAware: cascade.isNullAware,
       hasRead: hasRead,
       hasWrite: hasWrite,
@@ -1492,7 +1513,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     }
     return _propertyElementResolver.resolveCascadeProperty(
       node: node,
-      receiver: cascade.target2,
+      receiver: cascadeReceiver(cascade),
       isNullAware: cascade.isNullAware,
       propertyName: propertyName,
       hasRead: hasRead,
@@ -1500,166 +1521,22 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     );
   }
 
-  /// Resolve LHS [node] of an assignment, an explicit [AssignmentExpression],
-  /// or implicit [IncrementOrDecrementExpression].
-  PropertyElementResolverResult resolveForWrite({
-    required ExpressionImpl node,
-    required bool hasRead,
-  }) {
-    inferenceLogWriter?.enterLValue(node);
-    if (node is IndexExpressionImpl) {
-      var target = node.target2;
-      if (target != null) {
-        if (isDotShorthand(node)) {
-          // Recovery.
-          // It's a compile-time error to use postfix or prefix operators with
-          // dot shorthands. We provide an unknown type since this shouldn't be
-          // valid code, but we want to prevent any crashes.
-          pushDotShorthandContext(target, operations.unknownType);
-        }
-        analyzeExpression(
-          target,
-          operations.unknownType,
-          continueNullShorting: true,
-        );
-        popRewrite();
-      }
-
-      if (node.isNullAware) {
-        _startNullAwareAccess(node.target2);
-        nullSafetyDeadCodeVerifier.visitNode(node.index2);
-      }
-
-      var result = _propertyElementResolver.resolveIndexExpression(
-        node: node,
-        hasRead: hasRead,
-        hasWrite: true,
-      );
-
-      analyzeExpression(
-        node.index2,
-        SharedTypeSchemaView(result.indexContextType),
-      );
-      popRewrite();
-      var whyNotPromoted = flowAnalysis.flow?.whyNotPromoted(
-        flowAnalysis.getExpressionInfo(node.index2),
-      );
-      checkIndexExpressionIndex(
-        node.index2,
-        readElement: hasRead
-            ? result.readElement2 as InternalExecutableElement?
-            : null,
-        writeElement: result.writeElement2 as InternalExecutableElement?,
-        whyNotPromoted: whyNotPromoted,
-      );
-
-      inferenceLogWriter?.exitLValue(node);
-      return result;
-    } else if (node is PrefixedIdentifierImpl) {
-      var prefix = node.prefix;
-      analyzeExpression(
-        prefix,
-        operations.unknownType,
-        continueNullShorting: true,
-      );
-      popRewrite();
-
-      // TODO(scheglov): It would be nice to rewrite all such cases.
-      if (prefix.staticType is RecordType) {
-        var propertyAccess = PropertyAccessImpl(
-          target2: prefix,
-          operator: node.period,
-          propertyName: node.identifier,
-        );
-        node.replaceWith(propertyAccess);
-        inferenceLogWriter?.exitLValue(node);
-        return _propertyElementResolver.resolvePropertyAccess(
-          node: propertyAccess,
-          hasRead: hasRead,
-          hasWrite: true,
-        );
-      }
-
-      inferenceLogWriter?.exitLValue(node);
-      return _propertyElementResolver.resolvePrefixedIdentifier(
-        node: node,
-        hasRead: hasRead,
-        hasWrite: true,
-      );
-    } else if (node is PropertyAccessImpl) {
-      if (node.target2 case var target?) {
-        if (isDotShorthand(node)) {
-          // Recovery.
-          // It's a compile-time error to use a dot shorthand as the target of a
-          // write, but to prevent any crashing we provide an unknown context
-          // type since this shouldn't be valid code.
-          pushDotShorthandContext(target, operations.unknownType);
-        }
-        analyzeExpression(
-          target,
-          operations.unknownType,
-          continueNullShorting: true,
-        );
-        popRewrite();
-      }
-      if (node.isNullAware) {
-        _startNullAwareAccess(node.target2);
-        nullSafetyDeadCodeVerifier.visitNode(node.propertyName);
-      }
-
-      inferenceLogWriter?.exitLValue(node);
-      return _propertyElementResolver.resolvePropertyAccess(
-        node: node,
-        hasRead: hasRead,
-        hasWrite: true,
-      );
-    } else if (node is SimpleIdentifierImpl) {
-      var result = _propertyElementResolver.resolveSimpleIdentifier(
-        node: node,
-        hasRead: hasRead,
-        hasWrite: true,
-      );
-
-      if (hasRead && result.readElementRequested2 == null) {
-        diagnosticReporter.report(
-          diag.undefinedIdentifier.withArguments(name: node.name).at(node),
-        );
-      }
-
-      inferenceLogWriter?.exitLValue(node);
-      return result;
-    } else {
-      inferenceLogWriter?.exitLValue(node, reanalyzeAsRValue: true);
-      analyzeExpression(
-        node,
-        SharedTypeSchemaView(UnknownInferredType.instance),
-      );
-      popRewrite();
-      return PropertyElementResolverResult();
-    }
-  }
-
-  ({
-    NamedReadResolutionImpl read,
-    NamedWriteResolutionImpl write,
-    ExpressionInfo? readExpressionInfo,
-  })
-  resolveImportPrefixedPropertyReadWriteTarget(
-    ReceiverPropertyAssignmentTargetImpl node,
-    PrefixElement prefix,
+  void resolveImportPrefixedAssignmentTarget(
+    ImportPrefixedAssignmentTargetImpl node,
   ) {
-    return _propertyElementResolver
-        .resolveImportPrefixedPropertyReadWriteTarget(node, prefix);
+    _propertyElementResolver.resolveImportPrefixedAssignmentTarget(node);
   }
 
   IndexWriteResolutionImpl? resolveIndexDirectAssignmentTarget(
-    IndexAssignmentTargetImpl node,
+    ReceiverIndexAssignmentTargetImpl node,
   ) {
     return _propertyElementResolver.resolveIndexDirectAssignmentTarget(node);
   }
 
   ({IndexReadResolutionImpl read, IndexWriteResolutionImpl write})?
-  resolveIndexReadWriteAssignmentTarget(IndexAssignmentTargetImpl node) {
+  resolveIndexReadWriteAssignmentTarget(
+    ReceiverIndexAssignmentTargetImpl node,
+  ) {
     return _propertyElementResolver.resolveIndexReadWriteAssignmentTarget(node);
   }
 
@@ -1693,6 +1570,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       node,
       typeArguments: typeArguments,
       elements: node.elements,
+      promoteForPatternOffset: node.leftBracket.offset,
     );
     node.requiredType = result.requiredType.unwrapTypeView();
 
@@ -1857,38 +1735,6 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         .resolveUnqualifiedNameReadWriteAssignmentTarget(node);
   }
 
-  void setReadElement(
-    Expression node,
-    Element? element, {
-    required bool atDynamicTarget,
-  }) {
-    var readType = atDynamicTarget
-        ? DynamicTypeImpl.instance
-        : InvalidTypeImpl.instance;
-    if (node is IndexExpression) {
-      if (element is InternalMethodElement) {
-        readType = element.returnType;
-      }
-    } else if (node is PrefixedIdentifier ||
-        node is PropertyAccess ||
-        node is SimpleIdentifier) {
-      if (element is InternalGetterElement) {
-        readType = element.returnType;
-      } else if (element is VariableElement) {
-        readType = localVariableTypeProvider.getType(
-          node as SimpleIdentifierImpl,
-          isRead: true,
-        );
-      }
-    }
-
-    var parent = node.parent2;
-    if (parent is AssignmentExpressionImpl && parent.leftHandSide2 == node) {
-      parent.readElement = element;
-      parent.readType = readType;
-    }
-  }
-
   @override
   void setVariableType(PromotableElementImpl variable, SharedTypeView type) {
     if (variable is LocalVariableElementImpl) {
@@ -1898,74 +1744,30 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     }
   }
 
-  void setWriteElement(
-    Expression node,
-    Element? element, {
-    required bool atDynamicTarget,
-  }) {
-    var writeType = atDynamicTarget
-        ? DynamicTypeImpl.instance
-        : InvalidTypeImpl.instance;
-    if (node is IndexExpression) {
-      if (element is InternalMethodElement) {
-        var parameters = element.formalParameters;
-        if (parameters.length == 2) {
-          writeType = parameters[1].type;
-        }
-      }
-    } else if (node is PrefixedIdentifier ||
-        node is PropertyAccess ||
-        node is SimpleIdentifier) {
-      if (element is InternalSetterElement) {
-        if (element.isOriginVariable) {
-          writeType = element.variable.type;
-        } else {
-          var parameters = element.formalParameters;
-          if (parameters.length == 1) {
-            writeType = parameters[0].type;
-          }
-        }
-      } else if (element is InternalVariableElement) {
-        writeType = element.type;
-      }
-    }
-
-    var parent = node.parent2;
-    if (parent is AssignmentExpressionImpl && parent.leftHandSide2 == node) {
-      parent.writeElement = element;
-      parent.writeType = writeType;
-    }
-  }
-
   /// Starts null shorting for a null-aware assignment target.
-  void startNullAwareAssignmentTarget(ExpressionImpl target) {
-    _startNullAwareAccess(target);
+  void startNullAwareAssignmentTarget(
+    InstanceReceiverImpl target, {
+    required int offset,
+  }) {
+    _startNullAwareAccess(target, offset: offset);
   }
 
   @override
-  int statementEndOffset(StatementImpl statement) {
-    // TODO(paulberry): implement.
-    return 0;
-  }
+  int statementEndOffset(StatementImpl statement) => statement.endToken.offset;
 
-  /// Returns the result of an implicit `this.` lookup for the identifier [node]
-  /// in a getter context, or `null` if no match was found.
-  LexicalLookupResult? thisLookupGetter(SimpleIdentifier node) {
-    return ThisLookup.lookupGetter(this, node);
+  /// The enclosing type for superclass dispatch, or [InvalidTypeImpl] when
+  /// `super` is unavailable. Access to `this` alone does not permit `super`.
+  TypeImpl superLookupType(SuperReference receiver) {
+    if (!isThisAccessible || SuperContext.of(receiver) != SuperContext.valid) {
+      return InvalidTypeImpl.instance;
+    }
+    return unpromotedThisType ?? InvalidTypeImpl.instance;
   }
 
   /// Returns the result of an implicit `this.` lookup for [node] in a getter
   /// context.
-  LexicalLookupResult? thisLookupGetter2(
-    UnqualifiedNameAssignmentTargetImpl node,
-  ) {
-    return ThisLookup.lookupGetter2(this, node: node, name: node.name.lexeme);
-  }
-
-  /// Returns the result of an implicit `this.` lookup for the identifier [node]
-  /// in a setter context, or `null` if no match was found.
-  LexicalLookupResult? thisLookupSetter(SimpleIdentifier node) {
-    return ThisLookup.lookupSetter(this, node);
+  LexicalLookupResult? thisLookupGetter2(AstNode node, String name) {
+    return ThisLookup.lookupGetter2(this, node: node, name: name);
   }
 
   /// Returns the result of an implicit `this.` lookup for [node].
@@ -2004,20 +1806,16 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterAnnotation(node);
     // Annotations can contain expressions, so we need flow analysis to be
     // available to process those expressions.
+    // TODO(scheglov): Inside a body, this reuses the flow analysis of the
+    // body, so annotations must be resolved in source order with the body.
+    // But metadata is a constant, not a part of the control flow; consider
+    // making each annotation its own flow analysis root.
     flowAnalysis.withFlowAnalysis(
       node: node,
       formalParameters: null,
+      offset: node.atSign.offset,
       operation: () {
-        var whyNotPromotedArguments =
-            <Map<SharedTypeView, NonPromotionReason> Function()>[];
-        _annotationResolver.resolve(node, whyNotPromotedArguments);
-        var arguments = node.arguments;
-        if (arguments != null) {
-          checkForArgumentTypesNotAssignableInList(
-            arguments,
-            whyNotPromotedArguments,
-          );
-        }
+        _annotationResolver.resolve(node);
       },
     );
     inferenceLogWriter?.exitAnnotation(node);
@@ -2036,11 +1834,11 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         imposedType: imposedType,
       );
 
-      flowAnalysis.flow?.anonymousBlockBody_begin();
+      flowAnalysis.flow?.anonymousBlockBody_begin(offset: node.block.offset);
       checkUnreachableNode(node);
       node.visitChildren2(this);
       var returnType = _finishFunctionBodyInference();
-      flowAnalysis.flow?.anonymousBlockBody_end();
+      flowAnalysis.flow?.anonymousBlockBody_end(offset: node.flowEndOffset);
 
       return returnType;
     } finally {
@@ -2071,11 +1869,6 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }) {
     inferenceLogWriter?.enterExpression(node, contextType);
 
-    // If [isDotShorthand] is set, cache the context type for resolution.
-    if (isDotShorthand(node)) {
-      pushDotShorthandContext(node, SharedTypeSchemaView(contextType));
-    }
-
     checkUnreachableNode(node);
 
     var target = node.target2;
@@ -2090,6 +1883,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
 
     checkUnreachableNode(node.body);
 
+    var afterExpressionOffset = (node.parameters ?? node.body).offset;
     var targetType =
         node.realTarget2.staticType ?? typeProvider.objectQuestionType;
     var isNullAware = node.isNullAware;
@@ -2098,7 +1892,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         : targetType;
     var parameters = node.parameters;
     if (isNullAware) {
-      _startNullAwareAccess(node.target2);
+      _startNullAwareAccess(node.target2, offset: node.operator.offset);
       nullSafetyDeadCodeVerifier.visitNode(parameters ?? node.body);
     }
     if (parameters != null) {
@@ -2121,6 +1915,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
               element,
               SharedTypeView(element.type),
               initialized: false,
+              offset: afterExpressionOffset,
             );
             flow.initialize(
               element,
@@ -2130,6 +1925,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
               isLate: false,
               isImplicitlyTyped: parameter.type == null,
               inheritPromotableProperties: false,
+              offset: afterExpressionOffset,
             );
           } else {
             // An error will occur because there are multiple parameters, but
@@ -2139,6 +1935,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
               element,
               SharedTypeView(element.type),
               initialized: true,
+              offset: afterExpressionOffset,
             );
           }
         }
@@ -2153,11 +1950,18 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
           : null;
       var body = node.body;
       returnedType = _withUnpromotedThisType(parameterType, () {
-        flowAnalysis.flow?.thisBinding_begin(targetInfo);
+        flowAnalysis.flow?.thisBinding_begin(
+          targetInfo,
+          thisType: SharedTypeView(parameterType),
+          offset: afterExpressionOffset,
+        );
         try {
-          return body.resolve(this, contextType);
+          return withThisAccessibility(
+            true,
+            () => body.resolve(this, contextType),
+          );
         } finally {
-          flowAnalysis.flow?.thisBinding_end();
+          flowAnalysis.flow?.thisBinding_end(offset: node.body.flowEndOffset);
         }
       });
       if (body is AnonymousExpressionBodyImpl) {
@@ -2168,10 +1972,6 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       }
     } else {
       returnedType = node.body.resolve(this, contextType);
-    }
-
-    if (isDotShorthand(node)) {
-      popDotShorthandContext();
     }
 
     node.recordStaticType(returnedType, resolver: this);
@@ -2216,25 +2016,31 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
 
     typeAnalyzer.visitAsExpression(node);
     flowAnalysis.asExpression(node);
-    _insertImplicitCallReference(
+    _insertImplicitCallTearOff(
       insertGenericFunctionInstantiation(node, contextType: contextType),
       contextType: contextType,
     );
 
     var expression = node.expression2;
     var staticType = node.staticType;
-    if (staticType != null && expression is SimpleIdentifier) {
-      var simpleIdentifier = expression as SimpleIdentifier;
-      var element = simpleIdentifier.element;
+    if (staticType != null) {
+      var (element, name, errorEntity) = switch (expression) {
+        UnqualifiedNameExpression(
+          :var name,
+          resolution: VariableReadResolution(:var element),
+        ) =>
+          (element, name.lexeme, name as SyntacticEntity),
+        _ => (null, '', expression as SyntacticEntity),
+      };
       if (element is PromotableElementImpl &&
           !expression.typeOrThrow.isDartCoreNull &&
           typeSystem.isNullable(element.type) &&
           typeSystem.isNonNullable(staticType) &&
-          flowAnalysis.isDefinitelyUnassigned(simpleIdentifier, element)) {
+          flowAnalysis.isDefinitelyUnassigned(expression, element)) {
         diagnosticReporter.report(
           diag.castFromNullableAlwaysFails
-              .withArguments(name: simpleIdentifier.name)
-              .at(simpleIdentifier),
+              .withArguments(name: name)
+              .at(errorEntity),
         );
       }
     }
@@ -2243,7 +2049,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
 
   @override
   void visitAssertInitializer(covariant AssertInitializerImpl node) {
-    flowAnalysis.flow?.assert_begin();
+    flowAnalysis.flow?.assert_begin(offset: node.assertKeyword.offset);
     analyzeExpression(
       node.condition2,
       SharedTypeSchemaView(typeProvider.boolType),
@@ -2258,19 +2064,20 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     );
     flowAnalysis.flow?.assert_afterCondition(
       flowAnalysis.getExpressionInfo(node.condition2),
+      offset: (node.comma ?? node.rightParenthesis).offset,
     );
     if (node.message2 case var message?) {
       analyzeExpression(message, operations.unknownType);
       popRewrite();
     }
-    flowAnalysis.flow?.assert_end();
+    flowAnalysis.flow?.assert_end(offset: node.end);
   }
 
   @override
   void visitAssertStatement(covariant AssertStatementImpl node) {
     inferenceLogWriter?.enterStatement(node);
     checkUnreachableNode(node);
-    flowAnalysis.flow?.assert_begin();
+    flowAnalysis.flow?.assert_begin(offset: node.assertKeyword.offset);
     analyzeExpression(
       node.condition2,
       SharedTypeSchemaView(typeProvider.boolType),
@@ -2285,31 +2092,15 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     );
     flowAnalysis.flow?.assert_afterCondition(
       flowAnalysis.getExpressionInfo(node.condition2),
+      offset: (node.comma ?? node.rightParenthesis).offset,
     );
     if (node.message2 case var message?) {
       analyzeExpression(message, operations.unknownType);
       popRewrite();
     }
-    flowAnalysis.flow?.assert_end();
+    flowAnalysis.flow?.assert_end(offset: node.rightParenthesis.offset);
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
-  }
-
-  @override
-  void visitAssignmentExpression(
-    AssignmentExpression node, {
-    TypeImpl contextType = UnknownInferredType.instance,
-  }) {
-    inferenceLogWriter?.enterExpression(node, contextType);
-    checkUnreachableNode(node);
-    _assignmentExpressionResolver.resolve(
-      node as AssignmentExpressionImpl,
-      contextType: contextType,
-    );
-    _insertImplicitCallReference(
-      insertGenericFunctionInstantiation(node, contextType: contextType),
-      contextType: contextType,
-    );
-    inferenceLogWriter?.exitExpression(node);
   }
 
   @override
@@ -2329,7 +2120,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       analysisResult.type.unwrapTypeView<TypeImpl>(),
       resolver: this,
     );
-    _insertImplicitCallReference(
+    _insertImplicitCallTearOff(
       insertGenericFunctionInstantiation(node, contextType: contextType),
       contextType: contextType,
     );
@@ -2347,7 +2138,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       node,
       contextType: contextType,
     );
-    _insertImplicitCallReference(
+    _insertImplicitCallTearOff(
       insertGenericFunctionInstantiation(node, contextType: contextType),
       contextType: contextType,
     );
@@ -2359,6 +2150,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterStatement(node);
     checkUnreachableNode(node);
     node.visitChildren2(this);
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
   }
 
@@ -2416,6 +2208,39 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     //
     checkUnreachableNode(node);
     flowAnalysis.breakStatement(node);
+    _recordMayCompleteNormally(node);
+  }
+
+  @override
+  void visitCallInvocation(
+    covariant CallInvocationImpl node, {
+    TypeImpl contextType = UnknownInferredType.instance,
+  }) {
+    inferenceLogWriter?.enterExpression(node, contextType);
+
+    node.receiver = analyzeInstanceReceiver(
+      node.receiver,
+      continueNullShorting: true,
+    );
+
+    var whyNotPromotedArguments =
+        <Map<SharedTypeView, NonPromotionReason> Function()>[];
+    callInvocationResolver.resolve(
+      node,
+      whyNotPromotedArguments,
+      contextType: contextType,
+    );
+    var replacement = insertGenericFunctionInstantiation(
+      node,
+      contextType: contextType,
+    );
+    checkForArgumentTypesNotAssignableInList(
+      node.argumentList,
+      whyNotPromotedArguments,
+    );
+    _insertImplicitCallTearOff(replacement, contextType: contextType);
+
+    inferenceLogWriter?.exitExpression(node);
   }
 
   @override
@@ -2426,13 +2251,14 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterExpression(node, contextType);
     checkUnreachableNode(node);
     analyzeExpression(node.target2, SharedTypeSchemaView(contextType));
-    var targetType = node.target2.staticType ?? typeProvider.dynamicType;
-    popRewrite();
+    node.target2 = popRewrite()!;
+    var targetType = node.target2.typeOrThrow;
 
     flowAnalysis.flow!.cascadeExpression_afterTarget(
       flowAnalysis.getExpressionInfo(node.target2),
       SharedTypeView(targetType),
       isNullAware: node.isNullAware,
+      offset: node.sections.first.body.offset,
     );
 
     var previousCascade = _activeCascadeExpression;
@@ -2449,13 +2275,13 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     typeAnalyzer.visitCascadeExpression(node);
 
     if (node.isNullAware) {
-      flowAnalysis.flow!.nullAwareAccess_end();
+      flowAnalysis.flow!.nullAwareAccess_end(offset: node.end);
     }
     flowAnalysis.storeExpressionInfo(
       node,
       flowAnalysis.flow!.cascadeExpression_end(),
     );
-    _insertImplicitCallReference(node, contextType: contextType);
+    _insertImplicitCallTearOff(node, contextType: contextType);
     nullSafetyDeadCodeVerifier.verifyCascadeExpression(node);
     inferenceLogWriter?.exitExpression(node);
   }
@@ -2482,14 +2308,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     var whyNotPromoted = flowAnalysis.flow?.whyNotPromoted(
       flowAnalysis.getExpressionInfo(node.index),
     );
-    var readElement = switch (resolution) {
-      MethodIndexReadResolutionImpl(:var element) => element,
-      InvalidIndexReadResolutionImpl(
-        recovery: MethodIndexReadResolutionImpl(:var element),
-      ) =>
-        element,
-      _ => null,
-    };
+    var readElement = resolution?.elementOrRecovery;
     checkIndexExpressionIndex(
       node.index,
       readElement: readElement,
@@ -2505,8 +2324,16 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       node,
       contextType: contextType,
     );
-    _insertImplicitCallReference(replacement, contextType: contextType);
+    _insertImplicitCallTearOff(replacement, contextType: contextType);
     inferenceLogWriter?.exitExpression(node);
+  }
+
+  @override
+  void visitCascadeMethodInvocation(
+    covariant CascadeMethodInvocationImpl node, {
+    TypeImpl contextType = UnknownInferredType.instance,
+  }) {
+    _resolveDirectNamedFunctionInvocation(node, contextType: contextType);
   }
 
   @override
@@ -2519,7 +2346,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
 
     var result = resolveCascadeProperty(
       node,
-      node.propertyName,
+      node.name,
       hasRead: true,
       hasWrite: false,
     );
@@ -2537,7 +2364,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       node,
       contextType: contextType,
     );
-    _insertImplicitCallReference(replacement, contextType: contextType);
+    _insertImplicitCallTearOff(replacement, contextType: contextType);
     inferenceLogWriter?.exitExpression(node);
   }
 
@@ -2601,11 +2428,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }
 
   @override
-  void visitCommentReference(CommentReference node) {
-    //
-    // We do not visit the expression because it needs to be visited in the
-    // context of the reference.
-    //
+  void visitCommentReference(covariant CommentReferenceImpl node) {
     elementResolver.visitCommentReference(node);
   }
 
@@ -2640,7 +2463,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       node,
       contextType: contextType,
     );
-    _insertImplicitCallReference(
+    _insertImplicitCallTearOff(
       insertGenericFunctionInstantiation(node, contextType: contextType),
       contextType: contextType,
     );
@@ -2656,7 +2479,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     checkUnreachableNode(node);
     ExpressionImpl condition = node.condition2;
     var flow = flowAnalysis.flow;
-    flow?.conditional_conditionBegin();
+    flow?.conditional_conditionBegin(offset: node.offset);
 
     analyzeExpression(
       node.condition2,
@@ -2675,6 +2498,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       flow.conditional_thenBegin(
         flowAnalysis.getExpressionInfo(condition),
         node,
+        offset: node.question.offset,
       );
       checkUnreachableNode(node.thenExpression2);
     }
@@ -2688,6 +2512,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       flow.conditional_elseBegin(
         flowAnalysis.getExpressionInfo(node.thenExpression2),
         SharedTypeView(node.thenExpression2.typeOrThrow),
+        offset: node.colon.offset,
       );
       checkUnreachableNode(elseExpression);
       analyzeExpression(elseExpression, SharedTypeSchemaView(contextType));
@@ -2704,11 +2529,12 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
           SharedTypeView(node.typeOrThrow),
           flowAnalysis.getExpressionInfo(elseExpression),
           SharedTypeView(elseExpression.typeOrThrow),
+          offset: node.end,
         ),
       );
       nullSafetyDeadCodeVerifier.flowEnd(elseExpression);
     }
-    _insertImplicitCallReference(node, contextType: contextType);
+    _insertImplicitCallTearOff(node, contextType: contextType);
     inferenceLogWriter?.exitExpression(node);
   }
 
@@ -2729,25 +2555,59 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         checkUnreachableNode(node);
         node.documentationComment?.accept2(this);
         node.metadata.accept2(this);
-        node.parameters.accept2(this);
 
-        flowAnalysis.bodyOrInitializer_enter(node, element.formalParameters);
+        // Enter flow analysis at the formal parameter list, because the
+        // parameters are visited before the initializers and the body, and
+        // their default values may contain expressions.
+        var enterOffset = node.parameters.offset;
+        flowAnalysis.flowAnalysisRoot_enter(
+          node,
+          element.formalParameters,
+          offset: enterOffset,
+        );
         flowAnalysis.executableDeclaration_enter(
           node,
           element.formalParameters,
           isClosure: false,
+          offset: enterOffset,
         );
+
+        // Visit the formal parameters inside the flow analysis region, so that
+        // any expressions in their default values are analyzed as part of this
+        // declaration's flow analysis. (Otherwise `visitFormalParameterList`
+        // would have to establish a flow analysis region of its own.)
+        node.parameters.accept2(this);
 
         node.initializers.accept2(this);
         node.factoryRedirectionTarget?.accept2(this);
-        node.body.resolve(this, returnType is DynamicType ? null : returnType);
+        if (!element.isFactory) {
+          flow.thisBinding_begin(
+            null,
+            thisType: SharedTypeView(returnType),
+            offset: node.body.offset,
+          );
+        }
+        withThisAccessibility(
+          !element.isFactory,
+          () => node.body.resolve(
+            this,
+            returnType is DynamicType ? null : returnType,
+          ),
+        );
         elementResolver.visitConstructorDeclaration(node);
 
         if (node.factoryKeyword != null) {
           checkForBodyMayCompleteNormally(body: node.body, errorNode: node);
         }
-        flowAnalysis.executableDeclaration_exit(node.body, false);
-        flowAnalysis.bodyOrInitializer_exit();
+        flowAnalysis.executableDeclaration_exit(
+          node.body,
+          false,
+          offset: node.body.flowEndOffset,
+        );
+        if (!element.isFactory) {
+          flow.thisBinding_end(offset: node.body.flowEndOffset);
+        }
+        flowAnalysis.flowAnalysisRoot_exit();
         nullSafetyDeadCodeVerifier.flowEnd(node);
       });
     });
@@ -2791,7 +2651,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     // invalid default-value expressions that still need expression resolution.
     node.constructorReference.typeReference.typeArguments?.accept2(this);
     constructorInvocationResolver.resolve(node, contextType: contextType);
-    _insertImplicitCallReference(node, contextType: contextType);
+    _insertImplicitCallTearOff(node, contextType: contextType);
     inferenceLogWriter?.exitExpression(node);
   }
 
@@ -2813,7 +2673,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }) {
     inferenceLogWriter?.enterExpression(node, contextType);
     _constructorTearOffResolver.resolve(node, contextType: contextType);
-    _insertImplicitCallReference(node, contextType: contextType);
+    _insertImplicitCallTearOff(node, contextType: contextType);
     inferenceLogWriter?.exitExpression(node);
   }
 
@@ -2825,6 +2685,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     //
     checkUnreachableNode(node);
     flowAnalysis.continueStatement(node);
+    _recordMayCompleteNormally(node);
   }
 
   @override
@@ -2847,7 +2708,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterExpression(node, contextType);
     checkUnreachableNode(node);
     _assignmentExpressionResolver.resolveDirect(node, contextType: contextType);
-    _insertImplicitCallReference(
+    _insertImplicitCallTearOff(
       insertGenericFunctionInstantiation(node, contextType: contextType),
       contextType: contextType,
     );
@@ -2861,10 +2722,12 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
 
     var condition = node.condition2;
 
-    flowAnalysis.flow?.doStatement_bodyBegin(node);
+    flowAnalysis.flow?.doStatement_bodyBegin(node, offset: node.offset);
     node.body.accept2(this);
 
-    flowAnalysis.flow?.doStatement_conditionBegin();
+    flowAnalysis.flow?.doStatement_conditionBegin(
+      offset: node.whileKeyword.offset,
+    );
     analyzeExpression(condition, SharedTypeSchemaView(typeProvider.boolType));
     condition = popRewrite()!;
     var whyNotPromoted = flowAnalysis.flow?.whyNotPromoted(
@@ -2877,107 +2740,46 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
 
     flowAnalysis.flow?.doStatement_end(
       flowAnalysis.getExpressionInfo(condition),
+      offset: node.semicolon.offset,
     );
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
   }
 
   @override
-  void visitDotShorthandConstructorInvocation(
-    covariant DotShorthandConstructorInvocationImpl node, {
+  void visitDotShorthandConstructorInvocation2(
+    covariant DotShorthandConstructorInvocation2Impl node, {
     TypeImpl contextType = UnknownInferredType.instance,
   }) {
     inferenceLogWriter?.enterExpression(node, contextType);
 
-    // If [isDotShorthand] is set, cache the context type for resolution.
-    if (isDotShorthand(node)) {
-      pushDotShorthandContext(node, SharedTypeSchemaView(contextType));
-    }
+    var shorthandContext = _resolveDotShorthandContext();
+    node.shorthandContext = shorthandContext;
 
     constructorInvocationResolver.resolveDotShorthand(
       node,
       contextType: contextType,
+      shorthandContext: shorthandContext,
     );
-
-    if (isDotShorthand(node)) {
-      popDotShorthandContext();
-    }
 
     inferenceLogWriter?.exitExpression(node);
   }
 
   @override
-  void visitDotShorthandInvocation(
-    covariant DotShorthandInvocationImpl node, {
+  void visitDotShorthandMethodInvocation(
+    covariant DotShorthandMethodInvocationImpl node, {
     TypeImpl contextType = UnknownInferredType.instance,
   }) {
-    inferenceLogWriter?.enterExpression(node, contextType);
-
-    // If [isDotShorthand] is set, cache the context type for resolution.
-    if (isDotShorthand(node)) {
-      pushDotShorthandContext(node, SharedTypeSchemaView(contextType));
-    }
-
-    checkUnreachableNode(node);
-    var whyNotPromotedArguments =
-        <Map<SharedTypeView, NonPromotionReason> Function()>[];
-
-    node.typeArguments?.accept2(this);
-    var rewrittenExpression = elementResolver.visitDotShorthandInvocation(
-      node,
-      whyNotPromotedArguments: whyNotPromotedArguments,
-      contextType: contextType,
-    );
-
-    // TODO(paulberry): why don't we do this for
-    // DotShorthandConstructorInvocationImpl?
-    if (rewrittenExpression is FunctionExpressionInvocationImpl ||
-        rewrittenExpression == null) {
-      var replacement = insertGenericFunctionInstantiation(
-        node,
-        contextType: contextType,
-      );
-      checkForArgumentTypesNotAssignableInList(
-        node.argumentList,
-        whyNotPromotedArguments,
-      );
-      _insertImplicitCallReference(replacement, contextType: contextType);
-    }
-
-    if (isDotShorthand(node)) {
-      popDotShorthandContext();
-    }
-
-    inferenceLogWriter?.exitExpression(node);
+    _resolveDirectNamedFunctionInvocation(node, contextType: contextType);
   }
 
   @override
-  void visitDotShorthandPropertyAccess(
-    covariant DotShorthandPropertyAccessImpl node, {
+  void visitDotShorthandNameExpression(
+    covariant DotShorthandNameExpressionImpl node, {
     TypeImpl contextType = UnknownInferredType.instance,
   }) {
     inferenceLogWriter?.enterExpression(node, contextType);
-
-    // If [isDotShorthand] is set, cache the context type for resolution.
-    if (isDotShorthand(node)) {
-      pushDotShorthandContext(node, SharedTypeSchemaView(contextType));
-    }
-
-    checkUnreachableNode(node);
-    var result = _propertyElementResolver.resolveDotShorthand(
-      node,
-      contextType: contextType,
-    );
-    _resolvePropertyAccessRhs_common(
-      result,
-      node,
-      node.propertyName,
-      contextType,
-    );
-
-    if (isDotShorthand(node)) {
-      popDotShorthandContext();
-    }
-
+    _resolveDotShorthandNameExpression(node, contextType);
     inferenceLogWriter?.exitExpression(node);
   }
 
@@ -3016,6 +2818,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   void visitEmptyStatement(EmptyStatement node) {
     checkUnreachableNode(node);
     node.visitChildren2(this);
+    _recordMayCompleteNormally(node);
   }
 
   @override
@@ -3097,6 +2900,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       flowAnalysis.withFlowAnalysis(
         node: node,
         formalParameters: null,
+        offset: arguments.offset,
         operation: () {
           for (var argument in argumentList.arguments2) {
             analyzeExpression(
@@ -3165,7 +2969,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       );
       popRewrite();
 
-      flowAnalysis.flow?.handleReturn();
+      flowAnalysis.flow?.handleReturn(offset: node.flowEndOffset);
 
       bodyContext.addReturnExpression(node.expression2);
       return _finishFunctionBodyInference();
@@ -3180,6 +2984,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     checkUnreachableNode(node);
     analyzeExpression(node.expression2, operations.unknownType);
     popRewrite();
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
   }
 
@@ -3205,8 +3010,8 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }
 
   @override
-  void visitExtensionOverride(
-    covariant ExtensionOverrideImpl node, {
+  void visitExtensionOverride2(
+    covariant ExtensionOverride2Impl node, {
     TypeImpl contextType = UnknownInferredType.instance,
   }) {
     inferenceLogWriter?.enterExtensionOverride(node, contextType);
@@ -3235,7 +3040,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         ),
       );
     }
-    InvocationInferrer<ExtensionOverrideImpl>(
+    InvocationInferrer<ExtensionOverride2Impl>(
       resolver: this,
       node: node,
       argumentList: node.argumentList,
@@ -3292,6 +3097,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     flowAnalysis.withFlowAnalysis(
       node: node,
       formalParameters: null,
+      offset: node.offset,
       operation: () {
         checkUnreachableNode(node);
         node.visitChildren2(this);
@@ -3305,6 +3111,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     checkUnreachableNode(node);
     _forResolver.resolveStatement(node as ForStatementImpl);
     nullSafetyDeadCodeVerifier.flowEnd(node.body);
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
   }
 
@@ -3321,15 +3128,27 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       node.metadata.accept2(this);
       node.returnType?.accept2(this);
 
+      // Use typeParameters or parameters for the offset if available, because
+      // they will be visited before the body, and may contain expressions.
+      var enterOffset =
+          (node.functionExpression.typeParameters ??
+                  node.functionExpression.parameters ??
+                  node.functionExpression.body)
+              .offset;
       if (isLocal) {
-        flowAnalysis.flow!.functionExpression_begin(node);
+        flowAnalysis.flow!.functionExpression_begin(node, offset: enterOffset);
       } else {
-        flowAnalysis.bodyOrInitializer_enter(node, element.formalParameters);
+        flowAnalysis.flowAnalysisRoot_enter(
+          node,
+          element.formalParameters,
+          offset: enterOffset,
+        );
       }
       flowAnalysis.executableDeclaration_enter(
         node,
         element.formalParameters,
         isClosure: isLocal,
+        offset: enterOffset,
       );
 
       // node.functionExpression isn't a real expression, so visit it directly
@@ -3350,14 +3169,16 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
           errorNode: node.name,
         );
       }
+      var exitOffset = node.functionExpression.body.flowEndOffset;
       flowAnalysis.executableDeclaration_exit(
         node.functionExpression.body,
         isLocal,
+        offset: exitOffset,
       );
       if (isLocal) {
-        flowAnalysis.flow!.functionExpression_end();
+        flowAnalysis.flow!.functionExpression_end(offset: exitOffset);
       } else {
-        flowAnalysis.bodyOrInitializer_exit();
+        flowAnalysis.flowAnalysisRoot_exit();
       }
       nullSafetyDeadCodeVerifier.flowEnd(node);
     });
@@ -3368,6 +3189,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterStatement(node);
     checkUnreachableNode(node);
     node.visitChildren2(this);
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
   }
 
@@ -3386,66 +3208,13 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }
 
   @override
-  void visitFunctionExpressionInvocation(
-    covariant FunctionExpressionInvocationImpl node, {
+  void visitFunctionInstantiation(
+    covariant FunctionInstantiationImpl node, {
     TypeImpl contextType = UnknownInferredType.instance,
   }) {
     inferenceLogWriter?.enterExpression(node, contextType);
-
-    // If [isDotShorthand] is set, cache the context type for resolution.
-    if (isDotShorthand(node)) {
-      pushDotShorthandContext(node, SharedTypeSchemaView(contextType));
-    }
-
-    analyzeExpression(
-      node.function2,
-      SharedTypeSchemaView(UnknownInferredType.instance),
-      continueNullShorting: true,
-    );
-    node.function2 = popRewrite()!;
-
-    var whyNotPromotedArguments =
-        <Map<SharedTypeView, NonPromotionReason> Function()>[];
-    functionExpressionInvocationResolver.resolve(
-      node,
-      whyNotPromotedArguments,
-      contextType: contextType,
-    );
-    var replacement = insertGenericFunctionInstantiation(
-      node,
-      contextType: contextType,
-    );
-    checkForArgumentTypesNotAssignableInList(
-      node.argumentList,
-      whyNotPromotedArguments,
-    );
-    _insertImplicitCallReference(replacement, contextType: contextType);
-
-    if (isDotShorthand(node)) {
-      popDotShorthandContext();
-    }
-
-    inferenceLogWriter?.exitExpression(node);
-  }
-
-  @override
-  void visitFunctionReference(
-    covariant FunctionReferenceImpl node, {
-    TypeImpl contextType = UnknownInferredType.instance,
-  }) {
-    inferenceLogWriter?.enterExpression(node, contextType);
-
-    // If [isDotShorthand] is set, cache the context type for resolution.
-    if (isDotShorthand(node)) {
-      pushDotShorthandContext(node, SharedTypeSchemaView(contextType));
-    }
-
-    _functionReferenceResolver.resolve(node);
-
-    if (isDotShorthand(node)) {
-      popDotShorthandContext();
-    }
-
+    checkUnreachableNode(node);
+    _functionReferenceResolver.resolveInstantiation(node);
     inferenceLogWriter?.exitExpression(node);
   }
 
@@ -3490,6 +3259,10 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         ifTrue: node.thenElement2,
         ifFalse: node.elseElement2,
         context: context,
+        afterExpressionOffset: caseClause.offset,
+        thenBeginOffset: node.rightParenthesis.offset,
+        elseBeginOffset: node.elseKeyword?.offset,
+        endOffset: node.end,
       );
       // Stack: (Expression, Guard)
       popRewrite(); // guard
@@ -3501,6 +3274,9 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         ifTrue: node.thenElement2,
         ifFalse: node.elseElement2,
         context: context,
+        thenBeginOffset: node.rightParenthesis.offset,
+        elseBeginOffset: node.elseKeyword?.offset,
+        endOffset: node.end,
       );
     }
     inferenceLogWriter?.exitElement(node);
@@ -3514,7 +3290,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterExpression(node, contextType);
     checkUnreachableNode(node);
     _binaryExpressionResolver.resolveIfNull(node, contextType: contextType);
-    _insertImplicitCallReference(
+    _insertImplicitCallTearOff(
       insertGenericFunctionInstantiation(node, contextType: contextType),
       contextType: contextType,
     );
@@ -3529,7 +3305,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterExpression(node, contextType);
     checkUnreachableNode(node);
     _assignmentExpressionResolver.resolveIfNull(node, contextType: contextType);
-    _insertImplicitCallReference(
+    _insertImplicitCallTearOff(
       insertGenericFunctionInstantiation(node, contextType: contextType),
       contextType: contextType,
     );
@@ -3552,6 +3328,9 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         node.thenStatement,
         node.elseStatement,
         guardedPattern.variables,
+        afterExpressionOffset: caseClause.caseKeyword.offset,
+        thenBeginOffset: node.rightParenthesis.offset,
+        elseBeginOffset: node.elseKeyword?.offset,
       );
       // Stack: (Expression, Guard)
       popRewrite(); // guard
@@ -3562,8 +3341,11 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         node.expression2,
         node.thenStatement,
         node.elseStatement,
+        thenBeginOffset: node.rightParenthesis.offset,
+        elseBeginOffset: node.elseKeyword?.offset,
       );
     }
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
   }
 
@@ -3574,17 +3356,29 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }
 
   @override
-  void visitImplicitCallReference(
-    covariant ImplicitCallReferenceImpl node, {
+  void visitImplicitCallTearOff(
+    covariant ImplicitCallTearOffImpl node, {
     TypeImpl contextType = UnknownInferredType.instance,
   }) {
     checkUnreachableNode(node);
     analyzeExpression(
-      node.expression2,
+      node.operand,
       SharedTypeSchemaView(UnknownInferredType.instance),
     );
     popRewrite();
-    node.typeArguments?.accept2(this);
+  }
+
+  @override
+  void visitImplicitFunctionInstantiation(
+    covariant ImplicitFunctionInstantiationImpl node, {
+    TypeImpl contextType = UnknownInferredType.instance,
+  }) {
+    checkUnreachableNode(node);
+    analyzeExpression(
+      node.operand,
+      SharedTypeSchemaView(UnknownInferredType.instance),
+    );
+    popRewrite();
   }
 
   @override
@@ -3595,157 +3389,56 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }
 
   @override
-  void visitIndexExpression(
-    covariant IndexExpressionImpl node, {
+  void visitImportPrefixedFunctionInvocation(
+    covariant ImportPrefixedFunctionInvocationImpl node, {
+    TypeImpl contextType = UnknownInferredType.instance,
+  }) {
+    if (node.importPrefix.period.type == TokenType.QUESTION_PERIOD &&
+        flowAnalysis.flow != null) {
+      // Invalid `prefix?.name()` still resolves through the import namespace,
+      // preserving the null-shortened result of the original syntax.
+      startNullShorting(
+        null,
+        null,
+        SharedTypeView(typeProvider.dynamicType),
+        offset: node.importPrefix.period.offset,
+      );
+    }
+    _resolveScopeFunctionInvocation(node, contextType: contextType);
+  }
+
+  @override
+  void visitImportPrefixedNameExpression(
+    covariant ImportPrefixedNameExpressionImpl node, {
     TypeImpl contextType = UnknownInferredType.instance,
   }) {
     inferenceLogWriter?.enterExpression(node, contextType);
-
-    // If [isDotShorthand] is set, cache the context type for resolution.
-    if (isDotShorthand(node)) {
-      pushDotShorthandContext(node, SharedTypeSchemaView(contextType));
-    }
-
     checkUnreachableNode(node);
-
-    var target = node.target2;
-    if (target != null) {
-      analyzeExpression(
-        target,
-        SharedTypeSchemaView(UnknownInferredType.instance),
-        continueNullShorting: true,
-      );
-      popRewrite();
-    }
-    var targetType = node.realTarget2.staticType;
-
-    if (node.isNullAware) {
-      _startNullAwareAccess(node.target2);
-      nullSafetyDeadCodeVerifier.visitNode(node.index2);
-    }
-
-    var result = _propertyElementResolver.resolveIndexExpression(
-      node: node,
-      hasRead: true,
-      hasWrite: false,
-    );
-
-    var element = result.readElement2;
-    node.element = element as MethodElement?;
-
-    analyzeExpression(
-      node.index2,
-      SharedTypeSchemaView(result.indexContextType),
-    );
-    popRewrite();
-    var whyNotPromoted = flowAnalysis.flow?.whyNotPromoted(
-      flowAnalysis.getExpressionInfo(node.index2),
-    );
-    checkIndexExpressionIndex(
-      node.index2,
-      readElement: result.readElement2 as InternalExecutableElement?,
-      writeElement: null,
-      whyNotPromoted: whyNotPromoted,
-    );
-
-    DartType type;
-    if (identical(targetType, NeverTypeImpl.instance)) {
-      type = NeverTypeImpl.instance;
-    } else if (element is MethodElement) {
-      type = element.returnType;
-    } else if (targetType is DynamicType) {
-      type = DynamicTypeImpl.instance;
-    } else {
-      type = InvalidTypeImpl.instance;
-    }
-    node.recordStaticType(type, resolver: this);
+    var resolution = _propertyElementResolver
+        .resolveImportPrefixedNameExpression(node);
+    node.resolution = resolution;
+    node.recordStaticType(resolution.type, resolver: this);
     var replacement = insertGenericFunctionInstantiation(
       node,
       contextType: contextType,
     );
-
-    _insertImplicitCallReference(replacement, contextType: contextType);
-    nullSafetyDeadCodeVerifier.verifyIndexExpression(node);
-
-    if (isDotShorthand(node)) {
-      popDotShorthandContext();
-    }
-
+    _insertImplicitCallTearOff(replacement, contextType: contextType);
     inferenceLogWriter?.exitExpression(node);
   }
 
   @override
-  void visitIndexExpression2(
-    covariant IndexExpression2Impl node, {
+  void visitIncrementOrDecrementExpression(
+    covariant IncrementOrDecrementExpressionImpl node, {
     TypeImpl contextType = UnknownInferredType.instance,
   }) {
     inferenceLogWriter?.enterExpression(node, contextType);
 
-    if (isDotShorthand(node)) {
-      pushDotShorthandContext(node, SharedTypeSchemaView(contextType));
-    }
-
     checkUnreachableNode(node);
-    analyzeExpression(
-      node.receiver,
-      SharedTypeSchemaView(UnknownInferredType.instance),
-      continueNullShorting: true,
-    );
-    node.receiver = popRewrite()!;
-
-    var receiverDoesNotComplete =
-        node.receiver is! ExtensionOverrideImpl &&
-        identical(
-          typeSystem.resolveToBound(node.receiver.typeOrThrow),
-          NeverTypeImpl.instance,
-        );
-    if (node.question != null && !receiverDoesNotComplete) {
-      _startNullAwareAccess(node.receiver);
-      nullSafetyDeadCodeVerifier.visitNode(node.index);
-    }
-
-    var resolution = _propertyElementResolver.resolveIndexExpression2(node);
-    node.resolution = resolution;
-
-    analyzeExpression(
-      node.index,
-      SharedTypeSchemaView(
-        resolution?.indexContextType ?? UnknownInferredType.instance,
-      ),
-    );
-    node.index = popRewrite()!;
-    var whyNotPromoted = flowAnalysis.flow?.whyNotPromoted(
-      flowAnalysis.getExpressionInfo(node.index),
-    );
-    var readElement = switch (resolution) {
-      MethodIndexReadResolutionImpl(:var element) => element,
-      InvalidIndexReadResolutionImpl(
-        recovery: MethodIndexReadResolutionImpl(:var element),
-      ) =>
-        element,
-      _ => null,
-    };
-    checkIndexExpressionIndex(
-      node.index,
-      readElement: readElement,
-      writeElement: null,
-      whyNotPromoted: whyNotPromoted,
-    );
-
-    node.recordStaticType(
-      resolution?.type ?? NeverTypeImpl.instance,
-      resolver: this,
-    );
-    var replacement = insertGenericFunctionInstantiation(
-      node,
+    _incrementOrDecrementResolver.resolve(node);
+    _insertImplicitCallTearOff(
+      insertGenericFunctionInstantiation(node, contextType: contextType),
       contextType: contextType,
     );
-    _insertImplicitCallReference(replacement, contextType: contextType);
-    nullSafetyDeadCodeVerifier.verifyIndexExpression2(node);
-
-    if (isDotShorthand(node)) {
-      popDotShorthandContext();
-    }
 
     inferenceLogWriter?.exitExpression(node);
   }
@@ -3781,6 +3474,30 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }
 
   @override
+  void visitInvalidExtensionOverrideExpression(
+    covariant InvalidExtensionOverrideExpressionImpl node, {
+    TypeImpl contextType = UnknownInferredType.instance,
+  }) {
+    inferenceLogWriter?.enterExpression(node, contextType);
+    checkUnreachableNode(node);
+    visitExtensionOverride2(node.extensionOverride);
+    node.recordStaticType(InvalidTypeImpl.instance, resolver: this);
+    inferenceLogWriter?.exitExpression(node);
+  }
+
+  @override
+  void visitInvalidSuperExpression(
+    covariant InvalidSuperExpressionImpl node, {
+    TypeImpl contextType = UnknownInferredType.instance,
+  }) {
+    inferenceLogWriter?.enterExpression(node, contextType);
+    checkUnreachableNode(node);
+    node.superReference.accept2(this);
+    node.recordStaticType(InvalidTypeImpl.instance, resolver: this);
+    inferenceLogWriter?.exitExpression(node);
+  }
+
+  @override
   void visitIsExpression(
     covariant IsExpressionImpl node, {
     TypeImpl contextType = UnknownInferredType.instance,
@@ -3812,6 +3529,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     checkUnreachableNode(node);
     node.visitChildren2(this);
     flowAnalysis.labeledStatement_exit(node);
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
   }
 
@@ -3841,7 +3559,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterExpression(node, contextType);
     checkUnreachableNode(node);
     _binaryExpressionResolver.resolveLogicalAnd(node);
-    _insertImplicitCallReference(
+    _insertImplicitCallTearOff(
       insertGenericFunctionInstantiation(node, contextType: contextType),
       contextType: contextType,
     );
@@ -3856,7 +3574,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterExpression(node, contextType);
     checkUnreachableNode(node);
     _logicalNotResolver.resolve(node);
-    _insertImplicitCallReference(
+    _insertImplicitCallTearOff(
       insertGenericFunctionInstantiation(node, contextType: contextType),
       contextType: contextType,
     );
@@ -3871,7 +3589,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterExpression(node, contextType);
     checkUnreachableNode(node);
     _binaryExpressionResolver.resolveLogicalOr(node);
-    _insertImplicitCallReference(
+    _insertImplicitCallTearOff(
       insertGenericFunctionInstantiation(node, contextType: contextType),
       contextType: contextType,
     );
@@ -3902,6 +3620,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       flowAnalysis.getExpressionInfo(node.key2),
       keyType,
       isKeyNullAware: node.keyQuestion != null,
+      offset: node.separator.offset,
     );
 
     // If the value is null-aware, the context of the expression under `?`
@@ -3918,6 +3637,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
 
     flowAnalysis.flow?.nullAwareMapEntry_end(
       isKeyNullAware: node.keyQuestion != null,
+      offset: node.end,
     );
     inferenceLogWriter?.exitElement(node);
   }
@@ -3935,16 +3655,43 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         node.metadata.accept2(this);
         node.returnType?.accept2(this);
         node.typeParameters?.accept2(this);
-        node.parameters?.accept2(this);
 
-        flowAnalysis.bodyOrInitializer_enter(node, element.formalParameters);
+        // Use typeParameters or parameters for the offset if available, because
+        // they will be visited before the body, and may contain expressions.
+        var enterOffset =
+            (node.typeParameters ?? node.parameters ?? node.body).offset;
+        flowAnalysis.flowAnalysisRoot_enter(
+          node,
+          element.formalParameters,
+          offset: enterOffset,
+        );
         flowAnalysis.executableDeclaration_enter(
           node,
           element.formalParameters,
           isClosure: false,
+          offset: enterOffset,
         );
 
-        node.body.resolve(this, returnType is DynamicType ? null : returnType);
+        // Visit the formal parameters inside the flow analysis region, so that
+        // any expressions in their default values are analyzed as part of this
+        // declaration's flow analysis. (Otherwise `visitFormalParameterList`
+        // would have to establish a flow analysis region of its own.)
+        node.parameters?.accept2(this);
+
+        if (!element.isStatic) {
+          flow.thisBinding_begin(
+            null,
+            thisType: SharedTypeView(enclosingInstanceElement!.thisType),
+            offset: node.body.offset,
+          );
+        }
+        withThisAccessibility(
+          !element.isStatic,
+          () => node.body.resolve(
+            this,
+            returnType is DynamicType ? null : returnType,
+          ),
+        );
         elementResolver.visitMethodDeclaration(node);
 
         if (!node.isSetter) {
@@ -3953,66 +3700,18 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
             errorNode: node.name,
           );
         }
-        flowAnalysis.executableDeclaration_exit(node.body, false);
-        flowAnalysis.bodyOrInitializer_exit();
+        flowAnalysis.executableDeclaration_exit(
+          node.body,
+          false,
+          offset: node.body.flowEndOffset,
+        );
+        if (!element.isStatic) {
+          flow.thisBinding_end(offset: node.body.flowEndOffset);
+        }
+        flowAnalysis.flowAnalysisRoot_exit();
         nullSafetyDeadCodeVerifier.flowEnd(node);
       });
     });
-  }
-
-  @override
-  void visitMethodInvocation(
-    covariant MethodInvocationImpl node, {
-    TypeImpl contextType = UnknownInferredType.instance,
-  }) {
-    inferenceLogWriter?.enterExpression(node, contextType);
-
-    // If [isDotShorthand] is set, cache the context type for resolution.
-    if (isDotShorthand(node)) {
-      pushDotShorthandContext(node, SharedTypeSchemaView(contextType));
-    }
-
-    checkUnreachableNode(node);
-    var whyNotPromotedArguments =
-        <Map<SharedTypeView, NonPromotionReason> Function()>[];
-    var target = node.target2;
-    if (target != null) {
-      analyzeExpression(
-        target,
-        operations.unknownType,
-        continueNullShorting: true,
-      );
-      target = popRewrite();
-    }
-
-    if (node.isNullAware) {
-      _startNullAwareAccess(target);
-      nullSafetyDeadCodeVerifier.visitNode(node.methodName);
-    }
-
-    node.typeArguments?.accept2(this);
-    elementResolver.visitMethodInvocation(
-      node,
-      whyNotPromotedArguments: whyNotPromotedArguments,
-      contextType: contextType,
-    );
-
-    var replacement = insertGenericFunctionInstantiation(
-      node,
-      contextType: contextType,
-    );
-    checkForArgumentTypesNotAssignableInList(
-      node.argumentList,
-      whyNotPromotedArguments,
-    );
-    _insertImplicitCallReference(replacement, contextType: contextType);
-    nullSafetyDeadCodeVerifier.verifyMethodInvocation(node);
-
-    if (isDotShorthand(node)) {
-      popDotShorthandContext();
-    }
-
-    inferenceLogWriter?.exitExpression(node);
   }
 
   @override
@@ -4098,20 +3797,12 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }) {
     inferenceLogWriter?.enterExpression(node, contextType);
 
-    if (isDotShorthand(node)) {
-      pushDotShorthandContext(node, SharedTypeSchemaView(contextType));
-    }
-
     checkUnreachableNode(node);
     _nullAssertionExpressionResolver.resolve(node, contextType: contextType);
-    _insertImplicitCallReference(
+    _insertImplicitCallTearOff(
       insertGenericFunctionInstantiation(node, contextType: contextType),
       contextType: contextType,
     );
-
-    if (isDotShorthand(node)) {
-      popDotShorthandContext();
-    }
 
     inferenceLogWriter?.exitExpression(node);
   }
@@ -4173,6 +3864,103 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }
 
   @override
+  void visitParsedDotShorthandExpression(
+    covariant ParsedDotShorthandExpressionImpl node, {
+    TypeImpl contextType = UnknownInferredType.instance,
+  }) {
+    inferenceLogWriter?.enterExpression(node, contextType);
+    pushDotShorthandContext(node, SharedTypeSchemaView(contextType));
+    analyzeExpression(
+      node.expression,
+      SharedTypeSchemaView(contextType),
+      continueNullShorting: true,
+    );
+    var expression = popRewrite()!;
+    node.recordStaticType(expression.typeOrThrow, resolver: this);
+    flowAnalysis.storeExpressionInfo(
+      node,
+      flowAnalysis.getExpressionInfo(node.expression),
+    );
+    replaceExpression(node, expression);
+    flowAnalysis.transferTestData(node, expression);
+    inferenceHelper.transferTestData(node, expression);
+    popDotShorthandContext();
+    inferenceLogWriter?.exitExpression(node);
+  }
+
+  @override
+  void visitParsedValueArguments(
+    covariant ParsedValueArgumentsImpl node, {
+    TypeImpl contextType = UnknownInferredType.instance,
+  }) {
+    if (node.cascadeInvocationParts != null) {
+      _resolveParsedCascadeInvocation(node, contextType);
+      return;
+    }
+    if (node.dotShorthandInvocationParts != null) {
+      _resolveParsedDotShorthandInvocation(node, contextType);
+      return;
+    }
+    var (:selector, :typeArguments) = node.namedInvocationParts!;
+    var receiver = AstRewriter.receiverInvocationReceiver(node);
+    inferenceLogWriter?.enterExpression(node, contextType);
+    checkUnreachableNode(node);
+    switch (receiver) {
+      case ExpressionImpl() && InstanceReceiverImpl instanceReceiver:
+      case ExtensionOverride2Impl() && InstanceReceiverImpl instanceReceiver:
+        receiver = analyzeInstanceReceiver(
+          instanceReceiver,
+          continueNullShorting: true,
+        );
+        if (selector.operator.type == TokenType.QUESTION_PERIOD) {
+          _startNullAwareAccess(receiver, offset: selector.operator.offset);
+          nullSafetyDeadCodeVerifier.recordDeadIntervalAt(node, selector.name);
+        }
+      case StaticQualifierImpl():
+        break;
+      case SuperReferenceImpl():
+        visitSuperReference(receiver);
+        if (selector.operator.type == TokenType.QUESTION_PERIOD) {
+          _startNullAwareAccess(receiver, offset: selector.operator.offset);
+        }
+    }
+    typeArguments?.accept2(this);
+    var whyNotPromotedArguments = <WhyNotPromotedGetter>[];
+    elementResolver.resolveParsedReceiverInvocation(
+      node,
+      receiver,
+      whyNotPromotedArguments: whyNotPromotedArguments,
+      contextType: contextType,
+    );
+    // A null-shortened receiver selects no operation, even when member lookup
+    // supplies an invoke type for recovery and argument checking.
+    var invocation = peekRewrite()!;
+    if (receiver is ExpressionImpl &&
+        invocation is ReceiverMethodInvocationImpl &&
+        selector.operator.type == TokenType.QUESTION_PERIOD &&
+        typeSystem.isNull(typeSystem.resolveToBound(receiver.typeOrThrow))) {
+      invocation.resolution = null;
+    }
+    var replacement = insertGenericFunctionInstantiation(
+      invocation,
+      contextType: contextType,
+    );
+    checkForArgumentTypesNotAssignableInList(
+      node.argumentList,
+      whyNotPromotedArguments,
+    );
+    _insertImplicitCallTearOff(replacement, contextType: contextType);
+    if (receiver is ExpressionImpl) {
+      nullSafetyDeadCodeVerifier.verifyNullAwareAccess(
+        invocation,
+        receiver,
+        selector.operator,
+      );
+    }
+    inferenceLogWriter?.exitExpression(node);
+  }
+
+  @override
   void visitPartDirective(PartDirective node) {
     checkUnreachableNode(node);
     node.visitChildren2(this);
@@ -4197,6 +3985,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       node,
       node.pattern,
       node.expression2,
+      beforeRhsOffset: node.equals.offset,
     );
     node.patternTypeSchema = analysisResult.patternSchema
         .unwrapTypeSchemaView();
@@ -4220,6 +4009,9 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       node.pattern,
       node.expression2,
       isFinal: node.keyword.keyword == Keyword.FINAL,
+      beforePatternOffset: node.keyword.offset,
+      beforeInitializerOffset: node.equals.offset,
+      endOffset: node.end,
     ).patternSchema;
     node.patternTypeSchema = patternSchema.unwrapTypeSchemaView();
     popRewrite(); // expression
@@ -4232,76 +4024,8 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterStatement(node);
     checkUnreachableNode(node);
     node.declaration.accept2(this);
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
-  }
-
-  @override
-  void visitPostfixDecrement(
-    covariant PostfixDecrementImpl node, {
-    TypeImpl contextType = UnknownInferredType.instance,
-  }) {
-    _visitIncrementOrDecrement(node, contextType: contextType);
-  }
-
-  @override
-  void visitPostfixIncrement(
-    covariant PostfixIncrementImpl node, {
-    TypeImpl contextType = UnknownInferredType.instance,
-  }) {
-    _visitIncrementOrDecrement(node, contextType: contextType);
-  }
-
-  @override
-  void visitPrefixDecrement(
-    covariant PrefixDecrementImpl node, {
-    TypeImpl contextType = UnknownInferredType.instance,
-  }) {
-    _visitIncrementOrDecrement(node, contextType: contextType);
-  }
-
-  @override
-  void visitPrefixedIdentifier(
-    covariant PrefixedIdentifierImpl node, {
-    TypeImpl contextType = UnknownInferredType.instance,
-  }) {
-    inferenceLogWriter?.enterExpression(node, contextType);
-    checkUnreachableNode(node);
-    var rewrittenPropertyAccess = _prefixedIdentifierResolver.resolve(
-      node,
-      contextType: contextType,
-    );
-    if (rewrittenPropertyAccess != null) {
-      _resolvePropertyAccessRhs(
-        rewrittenPropertyAccess,
-        contextType,
-        originalNode: node,
-      );
-      // We did record that `node` was replaced with `rewrittenPropertyAccess`.
-      // But if `rewrittenPropertyAccess` was itself rewritten, replace the
-      // rewrite result of `node`.
-      assert(() {
-        var rewrite = _replacements[rewrittenPropertyAccess];
-        if (rewrite != null) {
-          _replacements[node] = rewrite;
-        }
-        return true;
-      }());
-      inferenceLogWriter?.exitExpression(node);
-      return;
-    }
-    _insertImplicitCallReference(
-      insertGenericFunctionInstantiation(node, contextType: contextType),
-      contextType: contextType,
-    );
-    inferenceLogWriter?.exitExpression(node);
-  }
-
-  @override
-  void visitPrefixIncrement(
-    covariant PrefixIncrementImpl node, {
-    TypeImpl contextType = UnknownInferredType.instance,
-  }) {
-    _visitIncrementOrDecrement(node, contextType: contextType);
   }
 
   @override
@@ -4324,22 +4048,44 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         node.documentationComment?.accept2(this);
         node.metadata.accept2(this);
 
-        if (primaryConstructorDeclaration != null) {
-          flowAnalysis.bodyOrInitializer_enter(node, element!.formalParameters);
-          flowAnalysis.executableDeclaration_enter(
-            node,
-            element.formalParameters,
-            isClosure: false,
-          );
-        }
+        var enterOffset = (node.colon ?? node.thisKeyword).offset;
+        flowAnalysis.flowAnalysisRoot_enter(
+          node,
+          element?.formalParameters,
+          offset: enterOffset,
+        );
+        flowAnalysis.executableDeclaration_enter(
+          node,
+          element?.formalParameters,
+          isClosure: false,
+          offset: enterOffset,
+        );
 
         node.initializers.accept2(this);
-        node.body.resolve(this, returnType is DynamicType ? null : returnType);
+        if (primaryConstructorDeclaration != null) {
+          flow.thisBinding_begin(
+            null,
+            thisType: SharedTypeView(_unpromotedThisType!),
+            offset: node.body.offset,
+          );
+        }
+        withThisAccessibility(
+          true,
+          () => node.body.resolve(
+            this,
+            returnType is DynamicType ? null : returnType,
+          ),
+        );
 
         if (primaryConstructorDeclaration != null) {
-          flowAnalysis.executableDeclaration_exit(node.body, false);
-          flowAnalysis.bodyOrInitializer_exit();
+          flow.thisBinding_end(offset: node.body.flowEndOffset);
         }
+        flowAnalysis.executableDeclaration_exit(
+          node.body,
+          false,
+          offset: node.body.flowEndOffset,
+        );
+        flowAnalysis.flowAnalysisRoot_exit();
         nullSafetyDeadCodeVerifier.flowEnd(node);
       });
     });
@@ -4356,37 +4102,72 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }
 
   @override
-  void visitPropertyAccess(
-    covariant PropertyAccessImpl node, {
+  void visitReceiverIndexExpression(
+    covariant ReceiverIndexExpressionImpl node, {
     TypeImpl contextType = UnknownInferredType.instance,
   }) {
     inferenceLogWriter?.enterExpression(node, contextType);
 
-    // If [isDotShorthand] is set, cache the context type for resolution.
-    if (isDotShorthand(node)) {
-      pushDotShorthandContext(node, SharedTypeSchemaView(contextType));
-    }
-
     checkUnreachableNode(node);
+    node.receiver = analyzeInstanceReceiver(
+      node.receiver,
+      continueNullShorting: true,
+    );
 
-    var target = node.target2;
-    if (target != null) {
-      analyzeExpression(
-        target,
-        SharedTypeSchemaView(UnknownInferredType.instance),
-        continueNullShorting: true,
-      );
-      popRewrite();
+    var receiverDoesNotComplete =
+        node.receiver is! ExtensionOverride2Impl &&
+        identical(
+          typeSystem.resolveToBound(instanceReceiverType(node.receiver)),
+          NeverTypeImpl.instance,
+        );
+    if (node.question case var question? when !receiverDoesNotComplete) {
+      _startNullAwareAccess(node.receiver, offset: question.offset);
+      nullSafetyDeadCodeVerifier.visitNode(node.index);
     }
 
-    checkUnreachableNode(node.propertyName);
-    _resolvePropertyAccessRhs(node, contextType);
+    var resolution = _propertyElementResolver.resolveReceiverIndexExpression(
+      node,
+    );
+    node.resolution = resolution;
 
-    if (isDotShorthand(node)) {
-      popDotShorthandContext();
-    }
+    analyzeExpression(
+      node.index,
+      SharedTypeSchemaView(
+        resolution?.indexContextType ?? UnknownInferredType.instance,
+      ),
+    );
+    node.index = popRewrite()!;
+    var whyNotPromoted = flowAnalysis.flow?.whyNotPromoted(
+      flowAnalysis.getExpressionInfo(node.index),
+    );
+    var readElement = resolution?.elementOrRecovery;
+    checkIndexExpressionIndex(
+      node.index,
+      readElement: readElement,
+      writeElement: null,
+      whyNotPromoted: whyNotPromoted,
+    );
+
+    node.recordStaticType(
+      resolution?.type ?? NeverTypeImpl.instance,
+      resolver: this,
+    );
+    var replacement = insertGenericFunctionInstantiation(
+      node,
+      contextType: contextType,
+    );
+    _insertImplicitCallTearOff(replacement, contextType: contextType);
+    nullSafetyDeadCodeVerifier.verifyReceiverIndexExpression(node);
 
     inferenceLogWriter?.exitExpression(node);
+  }
+
+  @override
+  void visitReceiverMethodInvocation(
+    covariant ReceiverMethodInvocationImpl node, {
+    TypeImpl contextType = UnknownInferredType.instance,
+  }) {
+    _resolveDirectNamedFunctionInvocation(node, contextType: contextType);
   }
 
   @override
@@ -4397,16 +4178,41 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterExpression(node, contextType);
     checkUnreachableNode(node);
 
-    analyzeExpression(
-      node.receiver,
-      SharedTypeSchemaView(UnknownInferredType.instance),
-      continueNullShorting: true,
-    );
-    node.receiver = popRewrite()!;
+    switch (node.receiver) {
+      case ExpressionImpl receiver:
+        // Legacy bare-name property reads start the dead interval at the selected
+        // name. Capture this source form before receiver analysis can rewrite it.
+        var isBareNameRead =
+            receiver is UnqualifiedNameExpressionImpl &&
+            node.operator.type == TokenType.PERIOD;
+        analyzeExpression(
+          receiver,
+          SharedTypeSchemaView(UnknownInferredType.instance),
+          continueNullShorting: true,
+        );
+        var resolvedReceiver = popRewrite()!;
+        node.receiver = resolvedReceiver;
 
-    if (node.operator.type == TokenType.QUESTION_PERIOD) {
-      _startNullAwareAccess(node.receiver);
-      nullSafetyDeadCodeVerifier.visitNullAwareAccess(node, node.propertyName);
+        if (isBareNameRead || resolvedReceiver is FunctionInvocationImpl) {
+          nullSafetyDeadCodeVerifier.recordDeadIntervalAt(node, node.name);
+        }
+
+        if (node.operator.type == TokenType.QUESTION_PERIOD) {
+          _startNullAwareAccess(resolvedReceiver, offset: node.operator.offset);
+          nullSafetyDeadCodeVerifier.recordDeadIntervalAt(node, node.name);
+        }
+      case ExtensionOverride2Impl receiver:
+        visitExtensionOverride2(receiver);
+        if (node.operator.type == TokenType.QUESTION_PERIOD) {
+          _startNullAwareAccess(receiver, offset: node.operator.offset);
+        }
+      case StaticQualifierImpl():
+        break;
+      case SuperReferenceImpl receiver:
+        visitSuperReference(receiver);
+        if (node.operator.type == TokenType.QUESTION_PERIOD) {
+          _startNullAwareAccess(receiver, offset: node.operator.offset);
+        }
     }
 
     var (:expressionInfo, :resolution, :type) = _propertyElementResolver
@@ -4419,11 +4225,12 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       node,
       contextType: contextType,
     );
-    _insertImplicitCallReference(replacement, contextType: contextType);
-    if (node.operator.type == TokenType.QUESTION_PERIOD) {
+    _insertImplicitCallTearOff(replacement, contextType: contextType);
+    if (node.receiver case ExpressionImpl receiver
+        when node.operator.type == TokenType.QUESTION_PERIOD) {
       nullSafetyDeadCodeVerifier.verifyNullAwareAccess(
         node,
-        node.receiver,
+        receiver,
         node.operator,
       );
     }
@@ -4521,7 +4328,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     checkUnreachableNode(node);
     node.visitChildren2(this);
     typeAnalyzer.visitRethrowExpression(node as RethrowExpressionImpl);
-    flowAnalysis.flow?.handleExit();
+    flowAnalysis.flow?.handleExit(offset: node.end);
     inferenceLogWriter?.exitExpression(node);
   }
 
@@ -4542,7 +4349,8 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     }
 
     bodyContext?.addReturnExpression(expression);
-    flowAnalysis.flow?.handleReturn();
+    flowAnalysis.flow?.handleReturn(offset: node.semicolon.offset);
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
   }
 
@@ -4562,20 +4370,6 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
 
   @override
   void visitShowCombinator(ShowCombinator node) {}
-
-  @override
-  void visitSimpleIdentifier(
-    covariant SimpleIdentifierImpl node, {
-    TypeImpl contextType = UnknownInferredType.instance,
-  }) {
-    inferenceLogWriter?.enterExpression(node, contextType);
-    _simpleIdentifierResolver.resolve(node, contextType: contextType);
-    _insertImplicitCallReference(
-      insertGenericFunctionInstantiation(node, contextType: contextType),
-      contextType: contextType,
-    );
-    inferenceLogWriter?.exitExpression(node);
-  }
 
   @override
   void visitSimpleStringLiteral(
@@ -4658,21 +4452,21 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }
 
   @override
-  void visitSuperExpression(
-    SuperExpression node, {
-    TypeImpl contextType = UnknownInferredType.instance,
-  }) {
-    inferenceLogWriter?.enterExpression(node, contextType);
-    checkUnreachableNode(node);
-    node.visitChildren2(this);
-    elementResolver.visitSuperExpression(node);
-    typeAnalyzer.visitSuperExpression(node as SuperExpressionImpl);
-    inferenceLogWriter?.exitExpression(node);
+  void visitSuperFormalParameter(SuperFormalParameter node) {
+    _visitFormalParameter(node as FormalParameterImpl);
   }
 
   @override
-  void visitSuperFormalParameter(SuperFormalParameter node) {
-    _visitFormalParameter(node as FormalParameterImpl);
+  void visitSuperReference(covariant SuperReferenceImpl node) {
+    elementResolver.visitSuperReference(node);
+    // V1 retained the current `this` type in some invalid super contexts,
+    // including extension types and parameterless anonymous methods. This
+    // recovery type must not be used to authorize superclass dispatch.
+    node.legacyStaticType =
+        !isThisAccessible ||
+            node.thisOrAncestorOfType2<ExtensionDeclaration>() != null
+        ? InvalidTypeImpl.instance
+        : unpromotedThisType ?? InvalidTypeImpl.instance;
   }
 
   @override
@@ -4687,6 +4481,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       node.expression2,
       node.cases.length,
       SharedTypeSchemaView(contextType),
+      scrutineeEndOffset: node.rightParenthesis.offset,
     ).type.unwrapTypeView<TypeImpl>();
     node.recordStaticType(staticType, resolver: this);
     popRewrite();
@@ -4701,11 +4496,17 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     checkUnreachableNode(node);
 
     var previousExhaustiveness = legacySwitchExhaustiveness;
-    analyzeSwitchStatement(node, node.expression2, node.memberGroups.length);
+    analyzeSwitchStatement(
+      node,
+      node.expression2,
+      node.memberGroups.length,
+      scrutineeEndOffset: node.rightParenthesis.offset,
+    );
     // Stack: (Expression)
     popRewrite();
     // Stack: ()
     legacySwitchExhaustiveness = previousExhaustiveness;
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
   }
 
@@ -4723,14 +4524,17 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
 
   @override
   void visitThisExpression(
-    ThisExpression node, {
+    covariant ThisExpressionImpl node, {
     TypeImpl contextType = UnknownInferredType.instance,
   }) {
     inferenceLogWriter?.enterExpression(node, contextType);
+    if (!isThisAccessible) {
+      diagnosticReporter.report(diag.invalidReferenceToThis.at(node));
+    }
     checkUnreachableNode(node);
     node.visitChildren2(this);
-    typeAnalyzer.visitThisExpression(node as ThisExpressionImpl);
-    _insertImplicitCallReference(node, contextType: contextType);
+    typeAnalyzer.visitThisExpression(node);
+    _insertImplicitCallTearOff(node, contextType: contextType);
     inferenceLogWriter?.exitExpression(node);
   }
 
@@ -4768,18 +4572,28 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       node.recoveryTypeParameters?.accept2(this);
       node.recoveryFormalParameters?.accept2(this);
 
-      flowAnalysis.bodyOrInitializer_enter(node, element.formalParameters);
+      var enterOffset = node.body.offset;
+      flowAnalysis.flowAnalysisRoot_enter(
+        node,
+        element.formalParameters,
+        offset: enterOffset,
+      );
       flowAnalysis.executableDeclaration_enter(
         node,
         element.formalParameters,
         isClosure: false,
+        offset: enterOffset,
       );
 
       node.body.resolve(this, returnType is DynamicType ? null : returnType);
 
       checkForBodyMayCompleteNormally(body: node.body, errorNode: node.name);
-      flowAnalysis.executableDeclaration_exit(node.body, false);
-      flowAnalysis.bodyOrInitializer_exit();
+      flowAnalysis.executableDeclaration_exit(
+        node.body,
+        false,
+        offset: node.body.flowEndOffset,
+      );
+      flowAnalysis.flowAnalysisRoot_exit();
       nullSafetyDeadCodeVerifier.flowEnd(node);
     });
   }
@@ -4806,7 +4620,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     }
 
     if (catchClauses.isNotEmpty) {
-      flow.tryCatchStatement_bodyBegin();
+      flow.tryCatchStatement_bodyBegin(offset: node.tryKeyword.offset);
     }
     body.accept2(this);
     nullSafetyDeadCodeVerifier.flowEnd(node.body);
@@ -4825,23 +4639,28 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
               as PromotableElementImpl?,
           catchClause.stackTraceParameter?.declaredFragment?.element
               as PromotableElementImpl?,
+          offset: catchClause.body.offset,
         );
         catchClause.accept2(this);
         flow.tryCatchStatement_catchEnd();
         nullSafetyDeadCodeVerifier.flowEnd(catchClause.body);
       }
 
-      flow.tryCatchStatement_end();
+      flow.tryCatchStatement_end(
+        offset: node.finallyKeyword?.offset ?? node.endToken.offset,
+      );
     }
     nullSafetyDeadCodeVerifier.tryStatementExit(node);
 
     if (finallyBlock != null) {
       flow.tryFinallyStatement_finallyBegin(
         catchClauses.isNotEmpty ? node : body,
+        offset: node.finallyKeyword!.offset,
       );
       finallyBlock.accept2(this);
-      flow.tryFinallyStatement_end();
+      flow.tryFinallyStatement_end(offset: node.endToken.offset);
     }
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
   }
 
@@ -4884,10 +4703,42 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterExpression(node, contextType);
     checkUnreachableNode(node);
     _unaryOperatorInvocationResolver.resolve(node, contextType: contextType);
-    _insertImplicitCallReference(
+    _insertImplicitCallTearOff(
       insertGenericFunctionInstantiation(node, contextType: contextType),
       contextType: contextType,
     );
+    inferenceLogWriter?.exitExpression(node);
+  }
+
+  @override
+  void visitUnqualifiedFunctionInvocation(
+    covariant UnqualifiedFunctionInvocationImpl node, {
+    TypeImpl contextType = UnknownInferredType.instance,
+  }) {
+    _resolveScopeFunctionInvocation(node, contextType: contextType);
+  }
+
+  @override
+  void visitUnqualifiedNameExpression(
+    covariant UnqualifiedNameExpressionImpl node, {
+    TypeImpl contextType = UnknownInferredType.instance,
+  }) {
+    inferenceLogWriter?.enterExpression(node, contextType);
+    checkUnreachableNode(node);
+    var result = _propertyElementResolver.resolveUnqualifiedNameExpression(
+      node,
+    );
+    var resolution = result.resolution;
+    node.resolution = resolution;
+    if (result.expressionInfo case var expressionInfo?) {
+      flowAnalysis.storeExpressionInfo(node, expressionInfo);
+    }
+    node.recordStaticType(resolution.type, resolver: this);
+    var replacement = insertGenericFunctionInstantiation(
+      node,
+      contextType: contextType,
+    );
+    _insertImplicitCallTearOff(replacement, contextType: contextType);
     inferenceLogWriter?.exitExpression(node);
   }
 
@@ -4910,6 +4761,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         isFinal: parent.isFinal,
         isLate: parent.isLate,
         isImplicitlyTyped: declaredType == null,
+        offset: node.end,
       );
     }
 
@@ -4931,6 +4783,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterStatement(node);
     checkUnreachableNode(node);
     node.visitChildren2(this);
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
   }
 
@@ -4941,7 +4794,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
 
     ExpressionImpl condition = node.condition2;
 
-    flowAnalysis.flow?.whileStatement_conditionBegin(node);
+    flowAnalysis.flow?.whileStatement_conditionBegin(node, offset: node.offset);
     analyzeExpression(condition, SharedTypeSchemaView(typeProvider.boolType));
     condition = popRewrite()!;
     var whyNotPromoted = flowAnalysis.flow?.whyNotPromoted(
@@ -4956,12 +4809,12 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     flowAnalysis.flow?.whileStatement_bodyBegin(
       node,
       flowAnalysis.getExpressionInfo(condition),
+      offset: node.rightParenthesis.offset,
     );
     node.body.accept2(this);
-    flowAnalysis.flow?.whileStatement_end();
+    flowAnalysis.flow?.whileStatement_end(offset: node.endToken.offset);
     nullSafetyDeadCodeVerifier.flowEnd(node.body);
-    // TODO(brianwilkerson): If the loop can only be exited because the condition
-    // is false, then propagateFalseState(condition);
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
   }
 
@@ -4976,7 +4829,35 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     inferenceLogWriter?.enterStatement(node);
     checkUnreachableNode(node);
     _yieldStatementResolver.resolve(node);
+    _recordMayCompleteNormally(node);
     inferenceLogWriter?.exitStatement(node);
+  }
+
+  /// Executes [operation] with the given value of [isThisAccessible].
+  T withThisAccessibility<T>(bool isThisAccessible, T Function() operation) {
+    var previous = _isThisAccessible;
+    _isThisAccessible = isThisAccessible;
+    try {
+      return operation();
+    } finally {
+      _isThisAccessible = previous;
+    }
+  }
+
+  /// Wraps a generic function value after inference has selected type arguments.
+  ImplicitFunctionInstantiationImpl wrapFunctionInstantiation(
+    ExpressionImpl operand,
+    List<TypeImpl> typeArgumentTypes,
+  ) {
+    var parent = operand.parent2;
+    var type = operand.typeOrThrow as FunctionTypeImpl;
+    var result = ImplicitFunctionInstantiationImpl(
+      operand: operand,
+      typeArgumentTypes: typeArgumentTypes,
+      useLegacyV1Projection: !isConstructorTearoffsEnabled,
+    )..setPseudoExpressionStaticType(type.instantiate(typeArgumentTypes));
+    replaceExpression(operand, result, parent: parent);
+    return result;
   }
 
   /// Check whether [errorNode] is an `onError` callback in a
@@ -4989,12 +4870,15 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       return;
     }
     var invocation = parent.parent2;
-    if (invocation is! MethodInvocation) {
-      return;
-    }
-    var targetType = invocation.realTarget2?.staticType;
-    if (invocation.methodName.name == 'catchError' &&
-        targetType is InterfaceTypeImpl) {
+    var targetType = switch (invocation) {
+      ReceiverMethodInvocation(
+        name: Token(lexeme: 'catchError'),
+        :Expression receiver,
+      ) =>
+        receiver.staticType,
+      _ => null,
+    };
+    if (targetType is InterfaceTypeImpl) {
       var instanceOfFuture = targetType.asInstanceOf(
         typeProvider.futureElement,
       );
@@ -5141,13 +5025,13 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
   }
 
   /// If `expression` should be treated as `expression.call`, inserts an
-  /// [ImplicitCallReference] node which wraps [expression].
-  void _insertImplicitCallReference(
+  /// [ImplicitCallTearOff] node which wraps [expression].
+  void _insertImplicitCallTearOff(
     ExpressionImpl expression, {
     required TypeImpl contextType,
   }) {
     var parent = expression.parent2;
-    if (_shouldSkipImplicitCallReferenceDueToForm(expression, parent)) {
+    if (_shouldSkipImplicitCallTearOffDueToForm(expression, parent)) {
       return;
     }
     var staticType = expression.staticType;
@@ -5155,18 +5039,8 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       return;
     }
     TypeImpl context;
-    if (parent is AssignmentExpressionImpl) {
-      if (parent.writeType == null) return;
-      context = parent.writeType!;
-    } else if (parent is AssignmentExpression2Impl) {
-      var target = parent.target;
-      var writeType = switch (target) {
-        CascadeIndexAssignmentTargetImpl(:var write) => write?.acceptedType,
-        PropertyAssignmentTargetImpl(:var write) => write?.acceptedType,
-        IndexAssignmentTargetImpl(:var write) => write?.acceptedType,
-        UnqualifiedNameAssignmentTargetImpl(:var write) => write?.acceptedType,
-        InvalidExpressionAssignmentTargetImpl() => null,
-      };
+    if (parent is AssignmentExpression2Impl) {
+      var writeType = parent.target.write?.acceptedType;
       if (writeType == null) {
         return;
       }
@@ -5182,7 +5056,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     // `expression` is to be treated as `expression.call`.
     context = typeSystem.flatten(context);
     var callMethodType = callMethod.type;
-    List<DartType> typeArgumentTypes;
+    List<TypeImpl> typeArgumentTypes;
     if (isConstructorTearoffsEnabled &&
         callMethodType.typeParameters.isNotEmpty &&
         context is FunctionTypeImpl) {
@@ -5201,105 +5075,375 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
         dataForTesting: inferenceHelper.dataForTesting,
         nodeForTesting: expression,
       );
-      if (typeArgumentTypes.isNotEmpty) {
-        callMethodType = callMethodType.instantiate(typeArgumentTypes);
-      }
     } else {
       typeArgumentTypes = [];
     }
 
-    var callReference = ImplicitCallReferenceImpl(
-      expression2: expression,
+    var tearOff = ImplicitCallTearOffImpl(
+      operand: expression,
       element: callMethod,
-      typeArguments: null,
-      typeArgumentTypes: typeArgumentTypes,
     );
-    replaceExpression(expression, callReference, parent: parent);
+    replaceExpression(expression, tearOff, parent: parent);
 
-    callReference.setPseudoExpressionStaticType(callMethodType);
+    tearOff.setPseudoExpressionStaticType(callMethodType);
+    if (typeArgumentTypes.isNotEmpty) {
+      wrapFunctionInstantiation(tearOff, typeArgumentTypes);
+    }
   }
 
-  void _resolvePropertyAccessRhs(
-    PropertyAccessImpl node,
-    TypeImpl contextType, {
-    PrefixedIdentifierImpl? originalNode,
+  /// Records into [statement], which has just been resolved, whether flow
+  /// analysis considers its end reachable.
+  ///
+  /// Must be invoked by the visitor of every kind of statement, after flow
+  /// analysis has processed the whole statement.
+  void _recordMayCompleteNormally(Statement statement) {
+    statement as StatementImpl;
+    statement.mayCompleteNormally = flowAnalysis.flow?.isReachable ?? true;
+  }
+
+  void _resolveDirectNamedFunctionInvocation(
+    NamedFunctionInvocationImpl node, {
+    required TypeImpl contextType,
   }) {
-    if (node.isNullAware) {
-      _startNullAwareAccess(node.target2);
-      nullSafetyDeadCodeVerifier.visitNode(node.propertyName);
-    }
-
-    var result = _propertyElementResolver.resolvePropertyAccess(
-      node: node,
-      hasRead: true,
-      hasWrite: false,
-      originalNode: originalNode,
-    );
-
-    _resolvePropertyAccessRhs_common(
-      result,
-      node,
-      node.propertyName,
-      contextType,
-    );
-    nullSafetyDeadCodeVerifier.verifyPropertyAccess(node);
+    inferenceLogWriter?.enterExpression(node, contextType);
+    _resolveNamedFunctionInvocation(node, contextType: contextType);
+    inferenceLogWriter?.exitExpression(node);
   }
 
-  /// Common logic for resolving dot shorthands property accesses and
-  /// [_resolvePropertyAccessRhs].
-  void _resolvePropertyAccessRhs_common(
-    PropertyElementResolverResult resolverResult,
-    ExpressionImpl node,
-    SimpleIdentifierImpl propertyName,
-    TypeImpl contextType,
-  ) {
-    var element = resolverResult.readElement2;
-
-    propertyName.element = element;
-
-    DartType type;
-    if (element is MethodElement) {
-      type = element.type;
-    } else if (element is InternalConstructorElement) {
-      type = element.type;
-    } else if (element is GetterElement) {
-      type = resolverResult.getType!;
-    } else if (resolverResult.functionTypeCallType != null) {
-      type = resolverResult.functionTypeCallType!;
-    } else if (resolverResult.recordField != null) {
-      type = resolverResult.recordField!.type;
-    } else if (resolverResult.atDynamicTarget) {
-      type = DynamicTypeImpl.instance;
-    } else {
-      type = InvalidTypeImpl.instance;
-    }
-
-    if (!isConstructorTearoffsEnabled) {
-      // Only perform a generic function instantiation on a [PrefixedIdentifier]
-      // in pre-constructor-tearoffs code. In constructor-tearoffs-enabled code,
-      // generic function instantiation is performed at assignability check
-      // sites.
-      // TODO(srawlins): Switch all resolution to use the latter method, in a
-      // breaking change release.
-      type = inferenceHelper.inferTearOff(
-        node,
-        propertyName,
-        type,
+  /// Resolves the context shared by every canonical dot-shorthand head.
+  ///
+  /// The surrounding context is preserved separately from the normalized
+  /// interface type used for static namespace lookup. Operation-specific
+  /// resolvers consume this result instead of repeating context normalization.
+  DotShorthandContextResolutionImpl _resolveDotShorthandContext() {
+    var contextType = getDotShorthandContext().unwrapTypeSchemaView<TypeImpl>();
+    var lookupType = typeSystem.futureOrBase(contextType);
+    if (lookupType is InterfaceTypeImpl &&
+        lookupType.element.isAccessibleIn(definingLibrary)) {
+      return ValidDotShorthandContextResolutionImpl(
         contextType: contextType,
+        lookupType: lookupType,
       );
     }
+    return InvalidDotShorthandContextResolutionImpl(
+      contextType: contextType is UnknownInferredType ? null : contextType,
+    );
+  }
 
-    propertyName.setPseudoExpressionStaticType(type);
-    node.recordStaticType(type, resolver: this);
+  void _resolveDotShorthandNameExpression(
+    DotShorthandNameExpressionImpl node,
+    TypeImpl contextType,
+  ) {
+    checkUnreachableNode(node);
+    var shorthandContext = _resolveDotShorthandContext();
+    node.shorthandContext = shorthandContext;
+    var resolution = _propertyElementResolver.resolveDotShorthand(
+      node,
+      contextType: contextType,
+      shorthandContext: shorthandContext,
+    );
+    node.resolution = resolution;
+    node.recordStaticType(resolution.type, resolver: this);
+
     var replacement = insertGenericFunctionInstantiation(
       node,
       contextType: contextType,
     );
-
-    _insertImplicitCallReference(replacement, contextType: contextType);
+    _insertImplicitCallTearOff(replacement, contextType: contextType);
   }
 
-  bool _shouldSkipImplicitCallReferenceDueToForm(
+  void _resolveNamedFunctionInvocation(
+    NamedFunctionInvocationImpl node, {
+    required TypeImpl contextType,
+  }) {
+    checkUnreachableNode(node);
+    node.typeArguments?.accept2(this);
+
+    var previousResolution = node.resolution;
+    var previousInvokeType = node.staticInvokeType;
+    // Re-inference of `..call()` needs the receiver's generic signature,
+    // rather than the invocation type instantiated by the previous pass.
+    var cascadeReceiverType = node is CascadeMethodInvocationImpl
+        ? typeSystem.resolveToBound(
+            _activeCascadeExpression!.target2.typeOrThrow,
+          )
+        : null;
+    InvocationTarget? target = switch (previousResolution) {
+      ExecutableInvocationResolutionImpl(:var element) =>
+        InvocationTargetExecutableElement(element),
+      FunctionCallInvocationResolutionImpl(:var invokeType) =>
+        InvocationTargetFunctionTypedExpression(
+          cascadeReceiverType is FunctionTypeImpl
+              ? cascadeReceiverType
+              : invokeType,
+        ),
+      InvalidInvocationResolutionImpl(
+        recovery: ExecutableInvocationResolutionImpl(:var element),
+      ) =>
+        InvocationTargetExecutableElement(element),
+      InvalidInvocationResolutionImpl(
+        recovery: FunctionCallInvocationResolutionImpl(:var invokeType),
+      ) =>
+        InvocationTargetFunctionTypedExpression(invokeType),
+      _ => null,
+    };
+
+    var whyNotPromotedArguments =
+        <Map<SharedTypeView, NonPromotionReason> Function()>[];
+    var inferredType =
+        NamedFunctionInvocationInferrer(
+              resolver: this,
+              node: node,
+              argumentList: node.argumentList,
+              whyNotPromotedArguments: whyNotPromotedArguments,
+              contextType: contextType,
+              target: target,
+            ).resolveInvocation()
+            as TypeImpl;
+
+    node.resolution = switch (previousResolution) {
+      ExecutableInvocationResolutionImpl(:var element) =>
+        ExecutableInvocationResolutionImpl(
+          element: element,
+          invokeType: node.staticInvokeType as FunctionTypeImpl,
+          type: inferredType,
+        ),
+      FunctionCallInvocationResolutionImpl() =>
+        FunctionCallInvocationResolutionImpl(
+          invokeType: node.staticInvokeType as FunctionTypeImpl,
+          type: inferredType,
+        ),
+      _ => previousResolution,
+    };
+    if (target == null) {
+      node.staticInvokeType = previousInvokeType;
+    }
+    node.recordStaticType(
+      node.resolution?.type ?? node.typeOrThrow,
+      resolver: this,
+    );
+
+    var replacement = insertGenericFunctionInstantiation(
+      node,
+      contextType: contextType,
+    );
+    checkForArgumentTypesNotAssignableInList(
+      node.argumentList,
+      whyNotPromotedArguments,
+    );
+    _insertImplicitCallTearOff(replacement, contextType: contextType);
+  }
+
+  void _resolveParsedCascadeInvocation(
+    ParsedValueArgumentsImpl node,
+    TypeImpl contextType,
+  ) {
+    inferenceLogWriter?.enterExpression(node, contextType);
+    checkUnreachableNode(node);
+    node.cascadeInvocationParts!.typeArguments?.accept2(this);
+
+    var whyNotPromotedArguments =
+        <Map<SharedTypeView, NonPromotionReason> Function()>[];
+    elementResolver.resolveCascadeInvocation(
+      node,
+      _activeCascadeExpression!,
+      whyNotPromotedArguments: whyNotPromotedArguments,
+      contextType: contextType,
+    );
+
+    var replacement = insertGenericFunctionInstantiation(
+      peekRewrite()!,
+      contextType: contextType,
+    );
+    checkForArgumentTypesNotAssignableInList(
+      node.argumentList,
+      whyNotPromotedArguments,
+    );
+    _insertImplicitCallTearOff(replacement, contextType: contextType);
+    inferenceLogWriter?.exitExpression(node);
+  }
+
+  /// Selects the operation before resolving arguments, so contextual inference
+  /// runs on the canonical invocation and never needs a legacy shorthand node.
+  void _resolveParsedDotShorthandInvocation(
+    ParsedValueArgumentsImpl node,
+    TypeImpl contextType,
+  ) {
+    inferenceLogWriter?.enterExpression(node, contextType);
+    checkUnreachableNode(node);
+    var (:head, :typeArguments) = node.dotShorthandInvocationParts!;
+    var shorthandContext = _resolveDotShorthandContext();
+    InternalExecutableElement? element;
+    InterfaceElementImpl? interfaceElement;
+    if (shorthandContext case ValidDotShorthandContextResolutionImpl(
+      lookupType: InterfaceTypeImpl(:var element),
+    )) {
+      interfaceElement = element;
+    }
+    if (interfaceElement != null) {
+      element =
+          interfaceElement.getGetter(head.name.lexeme) ??
+          interfaceElement.getMethod(head.name.lexeme);
+      if (element != null && !element.isAccessibleIn(definingLibrary)) {
+        element = null;
+      }
+    }
+
+    void replace(ExpressionImpl replacement) {
+      replaceExpression(node, replacement);
+      flowAnalysis.transferExpressionInfo(node, replacement);
+      flowAnalysis.transferTestData(node, replacement);
+      inferenceHelper.transferTestData(node, replacement);
+    }
+
+    if (element is InternalGetterElement && element.isStatic) {
+      typeArguments?.accept2(this);
+      var read =
+          DotShorthandNameExpressionImpl(period: head.period, name: head.name)
+            ..shorthandContext = shorthandContext
+            ..resolution = GetterInvocationResolutionImpl(
+              element: element,
+              type: element.returnType,
+            );
+      inferenceLogWriter?.enterFunctionExpressionInvocationTarget(read);
+      read.recordStaticType(element.returnType, resolver: this);
+      if (element.returnType.isBottom) {
+        flowAnalysis.flow?.handleExit(offset: head.name.end);
+      }
+      inferenceLogWriter?.exitExpression(read);
+      var invocation = CallInvocationImpl(
+        receiver: read,
+        typeArguments: typeArguments,
+        argumentList: node.argumentList,
+      );
+      replace(invocation);
+      var whyNotPromotedArguments = <WhyNotPromotedGetter>[];
+      callInvocationResolver.resolve(
+        invocation,
+        whyNotPromotedArguments,
+        contextType: contextType,
+      );
+      var replacement = insertGenericFunctionInstantiation(
+        invocation,
+        contextType: contextType,
+      );
+      checkForArgumentTypesNotAssignableInList(
+        invocation.argumentList,
+        whyNotPromotedArguments,
+      );
+      _insertImplicitCallTearOff(replacement, contextType: contextType);
+      inferenceLogWriter?.exitExpression(node);
+      return;
+    }
+    if (element == null || !element.isStatic) {
+      if (interfaceElement?.getNamedConstructor(head.name.lexeme)
+          case ConstructorElementImpl constructor?
+          when constructor.isAccessibleIn(definingLibrary)) {
+        var invocation =
+            DotShorthandConstructorInvocation2Impl(
+                constKeyword: null,
+                period: head.period,
+                name: head.name,
+                typeArguments: typeArguments,
+                argumentList: node.argumentList,
+              )
+              ..element = constructor
+              ..shorthandContext = shorthandContext;
+        replace(invocation);
+        constructorInvocationResolver.resolveDotShorthand(
+          invocation,
+          contextType: contextType,
+          shorthandContext: shorthandContext,
+        );
+        inferenceLogWriter?.exitExpression(node);
+        return;
+      }
+      if (shorthandContext case InvalidDotShorthandContextResolutionImpl(
+        contextType: null,
+      )) {
+        diagnosticReporter.report(diag.dotShorthandMissingContext.at(node));
+      } else {
+        diagnosticReporter.report(
+          diag.dotShorthandUndefinedInvocation
+              .withArguments(
+                name: head.name.lexeme,
+                contextType:
+                    interfaceElement?.displayName ??
+                    contextType.getDisplayString(),
+              )
+              .at(head.name),
+        );
+      }
+      element = null;
+    }
+    var invocation = DotShorthandMethodInvocationImpl(
+      period: head.period,
+      name: head.name,
+      typeArguments: typeArguments,
+      argumentList: node.argumentList,
+    )..shorthandContext = shorthandContext;
+    if (element != null) {
+      invocation.resolution = ExecutableInvocationResolutionImpl(
+        element: element,
+        invokeType: element.type,
+        type: element.type.returnType,
+      );
+    } else {
+      invocation.resolution = InvalidInvocationResolutionImpl(
+        candidates: const [],
+        recovery: null,
+        type: InvalidTypeImpl.instance,
+      );
+      invocation.staticInvokeType = InvalidTypeImpl.instance;
+    }
+    replace(invocation);
+    _resolveNamedFunctionInvocation(invocation, contextType: contextType);
+    inferenceLogWriter?.exitExpression(node);
+  }
+
+  void _resolveScopeFunctionInvocation(
+    NamedFunctionInvocationImpl node, {
+    required TypeImpl contextType,
+  }) {
+    // Direct lowering records lexical lookup but leaves invocation resolution
+    // unset. Nodes with an existing resolution use the re-inference path.
+    if (node.resolution != null) {
+      _resolveDirectNamedFunctionInvocation(node, contextType: contextType);
+      return;
+    }
+    inferenceLogWriter?.enterExpression(node, contextType);
+    checkUnreachableNode(node);
+    node.typeArguments?.accept2(this);
+    var whyNotPromotedArguments = <WhyNotPromotedGetter>[];
+    switch (node) {
+      case ImportPrefixedFunctionInvocationImpl():
+        elementResolver.visitImportPrefixedFunctionInvocation(
+          node,
+          whyNotPromotedArguments: whyNotPromotedArguments,
+          contextType: contextType,
+        );
+      case UnqualifiedFunctionInvocationImpl():
+        elementResolver.visitUnqualifiedFunctionInvocation(
+          node,
+          whyNotPromotedArguments: whyNotPromotedArguments,
+          contextType: contextType,
+        );
+      default:
+        throw StateError('Unexpected scope invocation: $node');
+    }
+    var replacement = insertGenericFunctionInstantiation(
+      peekRewrite()!,
+      contextType: contextType,
+    );
+    checkForArgumentTypesNotAssignableInList(
+      node.argumentList,
+      whyNotPromotedArguments,
+    );
+    _insertImplicitCallTearOff(replacement, contextType: contextType);
+    inferenceLogWriter?.exitExpression(node);
+  }
+
+  bool _shouldSkipImplicitCallTearOffDueToForm(
     Expression expression,
     AstNode? parent,
   ) {
@@ -5328,11 +5472,14 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     return false;
   }
 
-  /// Starts null aware access on a given [target] expression.
+  /// Starts null aware access on a given [target] receiver.
   ///
   /// Note: there is no corresponding "stop" method. Null shorting will be
   /// automatically stopped by [TypeAnalyzer.analyzeExpression].
-  void _startNullAwareAccess(ExpressionImpl? target) {
+  void _startNullAwareAccess(
+    InstanceReceiverImpl? target, {
+    required int offset,
+  }) {
     var flow = flowAnalysis.flow;
     if (flow != null) {
       switch (target) {
@@ -5342,23 +5489,33 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
           // null aware, but that has already been taken care of in
           // `visitCascadeExpression`. So there is nothing further to do.
           break;
-        case SimpleIdentifier(element: InterfaceElement()):
-          // `?.` to access static methods is equivalent to `.`, so do nothing.
-          break;
-        case ExtensionOverride(
+        case SuperReferenceImpl():
+          // Preserve null shorting when recovering the invalid `super?.` and
+          // `super?[` forms, without giving the receiver an expression type.
+          startNullShorting(
+            null,
+            flow.superExpression(),
+            SharedTypeView(superLookupType(target)),
+            offset: offset,
+          );
+        case ExtensionOverride2(
           argumentList: ArgumentListImpl(
-            arguments2: [ArgumentImpl(argumentExpression: var expression)],
+            arguments2: [ArgumentImpl(argumentExpression2: var expression)],
           ),
         ):
-        case var expression:
+        case ExpressionImpl expression:
           flowAnalysis.storeExpressionInfo(
             expression,
             startNullShorting(
               null,
               flowAnalysis.getExpressionInfo(expression),
               SharedTypeView(expression.staticType ?? typeProvider.dynamicType),
+              offset: offset,
             ),
           );
+        case ExtensionOverride2Impl():
+          // Invalid argument counts have no single receiver to null-short.
+          break;
       }
     }
   }
@@ -5383,36 +5540,13 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
       );
       defaultValue = popRewrite()!;
 
-      if (node.isOfLocalFunction2) {
-        fragment.constantInitializer2 = defaultValue;
-      }
+      // Resolution can replace the parsed expression with a canonical V2
+      // expression. Keep the element model on that resolved expression so
+      // constant evaluation and other element consumers don't observe the
+      // detached parser node.
+      fragment.constantInitializer2 = defaultValue;
+      fragment.element.resetConstantInitializer();
     }
-  }
-
-  void _visitIncrementOrDecrement(
-    IncrementOrDecrementExpressionImpl node, {
-    TypeImpl contextType = UnknownInferredType.instance,
-  }) {
-    inferenceLogWriter?.enterExpression(node, contextType);
-
-    // If [isDotShorthand] is set, cache the context type for resolution.
-    var hasDotShorthandContext = isDotShorthand(node);
-    if (hasDotShorthandContext) {
-      pushDotShorthandContext(node, SharedTypeSchemaView(contextType));
-    }
-
-    checkUnreachableNode(node);
-    _incrementOrDecrementResolver.resolve(node);
-    _insertImplicitCallReference(
-      insertGenericFunctionInstantiation(node, contextType: contextType),
-      contextType: contextType,
-    );
-
-    if (hasDotShorthandContext) {
-      popDotShorthandContext();
-    }
-
-    inferenceLogWriter?.exitExpression(node);
   }
 
   void _withEnclosingExecutableElement(
@@ -5496,7 +5630,7 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     for (int i = 0; i < argumentCount; i++) {
       Argument argument = arguments[i];
       if (argument is! NamedArgument) {
-        if (argument is SimpleIdentifier && argument.name.isEmpty) {
+        if (argument.isSynthetic) {
           noBlankArguments = false;
         }
         positionalArgumentCount++;
@@ -5639,12 +5773,12 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
           name = '${element.returnType.getDisplayString()}.new';
         }
       }
-    } else if (nameNode is MethodInvocation) {
-      name = nameNode.methodName.name;
-    } else if (nameNode is FunctionExpressionInvocation) {
-      var function = nameNode.function2;
-      if (function is SimpleIdentifier) {
-        name = function.name;
+    } else if (nameNode is NamedFunctionInvocation) {
+      name = nameNode.name.lexeme;
+    } else if (nameNode is CallInvocation) {
+      var function = nameNode.receiver;
+      if (function is UnqualifiedNameExpression) {
+        name = function.name.lexeme;
       }
     } else if (nameNode is EnumConstantArguments) {
       var parent = nameNode.parent2;
@@ -5655,15 +5789,8 @@ class ResolverVisitor extends ThrowingAstVisitor2<void>
     } else if (nameNode is EnumConstantDeclaration) {
       var declaredElement = nameNode.declaredFragment!.element;
       name = declaredElement.type.getDisplayString();
-    } else if (nameNode is Annotation) {
-      var nameNodeName = nameNode.name;
-      name = nameNodeName is PrefixedIdentifier
-          ? nameNodeName.identifier.name
-          : '${nameNodeName.name}.new';
-    } else if (nameNode is DotShorthandConstructorInvocation) {
-      name = nameNode.constructorName.name;
-    } else if (nameNode is DotShorthandInvocation) {
-      name = nameNode.memberName.name;
+    } else if (nameNode is DotShorthandConstructorInvocation2) {
+      name = nameNode.name.lexeme;
     } else {
       throw UnimplementedError('(${nameNode.runtimeType}) $nameNode');
     }
@@ -5781,12 +5908,8 @@ class SwitchExhaustiveness {
   static Element? _referencedElement(Expression expression) {
     if (expression is ParenthesizedExpression) {
       return _referencedElement(expression.expression2);
-    } else if (expression is PrefixedIdentifier) {
-      return expression.element;
-    } else if (expression is PropertyAccess) {
-      return expression.propertyName.element;
-    } else if (expression is SimpleIdentifier) {
-      return expression.element;
+    } else if (expression is NameExpression) {
+      return expression.resolution?.elementOrRecovery;
     }
     return null;
   }
@@ -6019,5 +6142,31 @@ class _WhyNotPromotedVisitor
       length: property.name!.length,
       url: NonPromotionDocumentationLink.fieldPromotionUnavailable.url,
     );
+  }
+}
+
+extension FlowEndAnonymousMethodBodyImpl on AnonymousMethodBodyImpl {
+  int get flowEndOffset {
+    switch (this) {
+      case AnonymousBlockBodyImpl(:var block):
+        return block.rightBracket.offset;
+      case AnonymousExpressionBodyImpl(:var expression2):
+        return expression2.end;
+    }
+  }
+}
+
+extension FlowEndFunctionBodyImpl on FunctionBodyImpl {
+  int get flowEndOffset {
+    switch (this) {
+      case BlockFunctionBodyImpl(:var block):
+        return block.rightBracket.offset;
+      case EmptyFunctionBodyImpl(:var semicolon):
+        return semicolon.offset;
+      case ExpressionFunctionBodyImpl(:var expression2):
+        return expression2.end;
+      case NativeFunctionBodyImpl(:var semicolon):
+        return semicolon.offset;
+    }
   }
 }

@@ -260,8 +260,10 @@ void StubCodeCompiler::GenerateFfiCallbackTrampolineStub() {
   // code size on this shared stub.
   {
     __ EnterFrame(0);
-    // "8" to keep 16-byte alignment
-    __ ReserveAlignedFrameSpace(8 * target::kWordSize);
+    __ ReserveAlignedFrameSpace(2 * target::kWordSize +
+                                target::CallbackMetadata::InstanceSize());
+    // SP[8] CallbackMetadata.interpreted_runtime_entry
+    // SP[7] CallbackMetadata.function_handle
     // SP[6] CallbackMetadata.caller_vm_tag
     // SP[5] CallbackMetadata.caller_thread
     // SP[4] CallbackMetadata.epilogue
@@ -290,11 +292,11 @@ void StubCodeCompiler::GenerateFfiCallbackTrampolineStub() {
   }
 
   Label call, call_ret4, tail;
-  __ cmpl(ECX, Immediate(0));
+  __ cmpl(ECX, Immediate(target::CallbackMetadata::kCall));
   __ j(EQUAL, &call);
-  __ cmpl(ECX, Immediate(1));
+  __ cmpl(ECX, Immediate(target::CallbackMetadata::kTailCall));
   __ j(EQUAL, &tail);
-  __ cmpl(ECX, Immediate(2));
+  __ cmpl(ECX, Immediate(target::CallbackMetadata::kCallRet4));
   __ j(EQUAL, &call_ret4);
   __ int3();
 
@@ -396,6 +398,10 @@ void StubCodeCompiler::GenerateFfiCallbackTrampolineStub() {
     __ Breakpoint();
   }
 #endif
+}
+
+void StubCodeCompiler::GenerateInterpretedFfiCallbackTrampolineStub() {
+  __ Breakpoint();  // currently only used in ARM64 runtimes.
 }
 
 void StubCodeCompiler::GenerateSharedStubGeneric(

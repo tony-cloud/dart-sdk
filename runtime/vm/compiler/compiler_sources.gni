@@ -190,17 +190,6 @@ compiler_api_sources = [
   "api/print_filter.cc",
   "api/print_filter.h",
   "api/type_check_mode.h",
-
-  # ABI descriptions and layout calculations are shared with the AOT runtime.
-  "ffi/abi.cc",
-  "ffi/abi.h",
-  "ffi/native_calling_convention.cc",
-  "ffi/native_calling_convention.h",
-  "ffi/native_location.cc",
-  "ffi/native_location.h",
-  "ffi/native_type.cc",
-  "ffi/native_type.h",
-  "ffi/range.h",
   "jit/compiler.cc",
   "jit/compiler.h",
   "runtime_api.cc",

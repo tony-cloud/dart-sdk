@@ -19,41 +19,26 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitAdjacentStrings(AdjacentStrings node) {
-    _writeByte(Tag.AdjacentStrings);
+    _sink.writeEnum(AstNodeTag.AdjacentStrings);
     _writeNodeList(node.strings);
     _storeExpression(node);
   }
 
   @override
   void visitAnnotation(Annotation node) {
-    _writeByte(Tag.Annotation);
-
-    _writeNode(node.name);
-    _writeOptionalNode(node.typeArguments);
-    _writeOptionalNode(node.constructorName);
-
-    var arguments = node.arguments;
-    if (arguments != null) {
-      if (!arguments.arguments2.every((argument) {
-        return _isSerializableExpression(argument.argumentExpression2);
-      })) {
-        arguments = null;
-      }
-    }
-    _writeOptionalNode(arguments);
-
-    _sink.writeElement(node.element);
+    _sink.writeEnum(AstNodeTag.Annotation);
+    _writeNode(node.expression);
   }
 
   @override
   void visitArgumentList(ArgumentList node) {
-    _writeByte(Tag.ArgumentList);
+    _sink.writeEnum(AstNodeTag.ArgumentList);
     _writeNodeList(node.arguments2);
   }
 
   @override
   void visitAsExpression(AsExpression node) {
-    _writeByte(Tag.AsExpression);
+    _sink.writeEnum(AstNodeTag.AsExpression);
 
     _writeNode(node.expression2);
 
@@ -64,33 +49,14 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitAssertInitializer(AssertInitializer node) {
-    _writeByte(Tag.AssertInitializer);
+    _sink.writeEnum(AstNodeTag.AssertInitializer);
     _writeNode(node.condition2);
     _writeOptionalNode(node.message2);
   }
 
   @override
-  void visitAssignmentExpression(AssignmentExpression node) {
-    _writeByte(Tag.AssignmentExpression);
-
-    _writeNode(node.leftHandSide2);
-    _writeNode(node.rightHandSide2);
-
-    var operatorToken = node.operator.type;
-    var binaryToken = TokensWriter.astToBinaryTokenType(operatorToken);
-    _writeByte(binaryToken.index);
-
-    _sink.writeElement(node.element);
-    _sink.writeElement(node.readElement);
-    _sink.writeType(node.readType);
-    _sink.writeElement(node.writeElement);
-    _sink.writeType(node.writeType);
-    _storeExpression(node);
-  }
-
-  @override
   void visitAwaitExpression(AwaitExpression node) {
-    _writeByte(Tag.AwaitExpression);
+    _sink.writeEnum(AstNodeTag.AwaitExpression);
 
     _writeNode(node.expression2);
 
@@ -99,14 +65,14 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitBinaryOperatorInvocation(BinaryOperatorInvocation node) {
-    _writeByte(Tag.BinaryOperatorInvocation);
+    _sink.writeEnum(AstNodeTag.BinaryOperatorInvocation);
 
     _writeNode(node.leftOperand);
     _writeNode(node.rightOperand);
 
     var operatorToken = node.operator.type;
     var binaryToken = TokensWriter.astToBinaryTokenType(operatorToken);
-    _writeByte(binaryToken.index);
+    _sink.writeEnum(binaryToken);
 
     _sink.writeElement(node.element);
     _storeExpression(node);
@@ -114,14 +80,27 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitBooleanLiteral(BooleanLiteral node) {
-    _writeByte(Tag.BooleanLiteral);
+    _sink.writeEnum(AstNodeTag.BooleanLiteral);
     _writeByte(node.value ? 1 : 0);
     _storeExpression(node);
   }
 
   @override
+  void visitCallInvocation(covariant CallInvocationImpl node) {
+    _sink.writeEnum(AstNodeTag.CallInvocation);
+
+    _writeNode(node.receiver);
+    _writeOptionalNode(node.typeArguments);
+    _writeNode(node.argumentList);
+    _sink.writeType(node.staticInvokeType);
+    _sink.writeOptionalTypeList(node.typeArgumentTypes);
+    _sink.writeOptionalObject(node.resolution, _writeInvocationResolution);
+    _storeExpression(node);
+  }
+
+  @override
   void visitCascadeExpression(CascadeExpression node) {
-    _writeByte(Tag.CascadeExpression);
+    _sink.writeEnum(AstNodeTag.CascadeExpression);
     _writeNode(node.target2);
     _writeNodeList(node.sections);
   }
@@ -130,7 +109,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   void visitCascadeIndexAssignmentTarget(
     covariant CascadeIndexAssignmentTargetImpl node,
   ) {
-    _writeByte(Tag.CascadeIndexAssignmentTarget);
+    _sink.writeEnum(AstNodeTag.CascadeIndexAssignmentTarget);
     _writeNode(node.index);
     _sink.writeOptionalObject(node.read, _writeIndexReadResolution);
     _sink.writeOptionalObject(node.write, _writeIndexWriteResolution);
@@ -138,9 +117,23 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitCascadeIndexExpression(covariant CascadeIndexExpressionImpl node) {
-    _writeByte(Tag.CascadeIndexExpression);
+    _sink.writeEnum(AstNodeTag.CascadeIndexExpression);
     _writeNode(node.index);
     _sink.writeOptionalObject(node.resolution, _writeIndexReadResolution);
+    _storeExpression(node);
+  }
+
+  @override
+  void visitCascadeMethodInvocation(
+    covariant CascadeMethodInvocationImpl node,
+  ) {
+    _sink.writeEnum(AstNodeTag.CascadeMethodInvocation);
+    _writeStringReference(node.name.lexeme);
+    _writeOptionalNode(node.typeArguments);
+    _writeNode(node.argumentList);
+    _sink.writeType(node.staticInvokeType);
+    _sink.writeOptionalTypeList(node.typeArgumentTypes);
+    _sink.writeOptionalObject(node.resolution, _writeInvocationResolution);
     _storeExpression(node);
   }
 
@@ -148,8 +141,8 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   void visitCascadePropertyAssignmentTarget(
     covariant CascadePropertyAssignmentTargetImpl node,
   ) {
-    _writeByte(Tag.CascadePropertyAssignmentTarget);
-    _writeStringReference(node.propertyName.lexeme);
+    _sink.writeEnum(AstNodeTag.CascadePropertyAssignmentTarget);
+    _writeStringReference(node.name.lexeme);
     _sink.writeOptionalObject(node.read, _writeNamedReadResolution);
     _sink.writeOptionalObject(node.write, _writeNamedWriteResolution);
   }
@@ -158,28 +151,28 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   void visitCascadePropertyExtraction(
     covariant CascadePropertyExtractionImpl node,
   ) {
-    _writeByte(Tag.CascadePropertyExtraction);
-    _writeStringReference(node.propertyName.lexeme);
+    _sink.writeEnum(AstNodeTag.CascadePropertyExtraction);
+    _writeStringReference(node.name.lexeme);
     _sink.writeOptionalObject(node.resolution, _writeNamedReadResolution);
     _storeExpression(node);
   }
 
   @override
   void visitCascadeSection(CascadeSection node) {
-    _writeByte(Tag.CascadeSection);
+    _sink.writeEnum(AstNodeTag.CascadeSection);
     _writeByte(node.isNullAware ? 1 : 0);
     _writeNode(node.body);
   }
 
   @override
   void visitCompoundAssignment(CompoundAssignment node) {
-    _writeByte(Tag.CompoundAssignment);
+    _sink.writeEnum(AstNodeTag.CompoundAssignment);
     _writeNode(node.target);
     _writeNode(node.value);
 
     var operatorToken = node.operator.type;
     var binaryToken = TokensWriter.astToBinaryTokenType(operatorToken);
-    _writeByte(binaryToken.index);
+    _sink.writeEnum(binaryToken);
 
     _sink.writeElement(node.element);
     _sink.writeType(node.operatorResultType);
@@ -188,7 +181,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitConditionalExpression(ConditionalExpression node) {
-    _writeByte(Tag.ConditionalExpression);
+    _sink.writeEnum(AstNodeTag.ConditionalExpression);
     _writeNode(node.condition2);
     _writeNode(node.thenExpression2);
     _writeNode(node.elseExpression2);
@@ -197,7 +190,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitConstructorFieldInitializer(ConstructorFieldInitializer node) {
-    _writeByte(Tag.ConstructorFieldInitializer);
+    _sink.writeEnum(AstNodeTag.ConstructorFieldInitializer);
 
     _writeByte(AstBinaryFlags.encode(hasThis: node.thisKeyword != null));
 
@@ -208,7 +201,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitConstructorInvocation(ConstructorInvocation node) {
-    _writeByte(Tag.ConstructorInvocation);
+    _sink.writeEnum(AstNodeTag.ConstructorInvocation);
 
     _writeByte(
       AstBinaryFlags.encode(
@@ -224,7 +217,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitConstructorReference2(ConstructorReference2 node) {
-    _writeByte(Tag.ConstructorReference2);
+    _sink.writeEnum(AstNodeTag.ConstructorReference2);
     _writeNode(node.typeReference);
     _writeOptionalNode(node.selector);
     _sink.writeElement(node.element);
@@ -232,13 +225,13 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitConstructorSelector(ConstructorSelector node) {
-    _writeByte(Tag.ConstructorSelector);
+    _sink.writeEnum(AstNodeTag.ConstructorSelector);
     _writeStringReference(node.name2.lexeme);
   }
 
   @override
   void visitConstructorTearOff(ConstructorTearOff node) {
-    _writeByte(Tag.ConstructorTearOff);
+    _sink.writeEnum(AstNodeTag.ConstructorTearOff);
     _writeNode(node.typeReference);
     _writeNode(node.selector);
     // A substituted element can refer to type parameters declared by the
@@ -251,7 +244,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitConstructorTypeReference(ConstructorTypeReference node) {
-    _writeByte(Tag.ConstructorTypeReference);
+    _sink.writeEnum(AstNodeTag.ConstructorTypeReference);
     _writeOptionalNode(node.importPrefix);
     _writeStringReference(node.name.lexeme);
     _writeOptionalNode(node.typeArguments);
@@ -261,7 +254,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitDeclaredIdentifier(DeclaredIdentifier node) {
-    _writeByte(Tag.DeclaredIdentifier);
+    _sink.writeEnum(AstNodeTag.DeclaredIdentifier);
     _writeByte(
       AstBinaryFlags.encode(
         isConst: node.keyword?.keyword == Keyword.CONST,
@@ -276,56 +269,73 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitDelimitedFormalParameters(DelimitedFormalParameters node) {
-    _writeByte(Tag.DelimitedFormalParameters);
+    _sink.writeEnum(AstNodeTag.DelimitedFormalParameters);
     _writeByte(AstBinaryFlags.encode(isNamed: node.isNamed));
     _writeNodeList(node.formalParameters);
   }
 
   @override
   void visitDirectAssignment(DirectAssignment node) {
-    _writeByte(Tag.DirectAssignment);
+    _sink.writeEnum(AstNodeTag.DirectAssignment);
     _writeNode(node.target);
     _writeNode(node.value);
     _storeExpression(node);
   }
 
   @override
-  void visitDotShorthandConstructorInvocation(
-    covariant DotShorthandConstructorInvocationImpl node,
+  void visitDotShorthandConstructorInvocation2(
+    covariant DotShorthandConstructorInvocation2Impl node,
   ) {
-    _writeByte(Tag.DotShorthandConstructorInvocation);
+    _sink.writeEnum(AstNodeTag.DotShorthandConstructorInvocation2);
     _writeByte(
-      AstBinaryFlags.encode(
-        isConst: node.constKeyword?.type == Keyword.CONST,
-        isDotShorthand: node.isDotShorthand,
-      ),
+      AstBinaryFlags.encode(isConst: node.constKeyword?.type == Keyword.CONST),
     );
-    _writeNode(node.constructorName);
+    _writeStringReference(node.name.lexeme);
+    _writeOptionalNode(node.typeArguments);
     _writeNode(node.argumentList);
+    _sink.writeOptionalObject(
+      node.shorthandContext,
+      _writeDotShorthandContextResolution,
+    );
+    _sink.writeElement(node.element);
     _storeExpression(node);
   }
 
   @override
-  void visitDotShorthandInvocation(covariant DotShorthandInvocationImpl node) {
-    _writeByte(Tag.DotShorthandInvocation);
-    _writeByte(AstBinaryFlags.encode(isDotShorthand: node.isDotShorthand));
-    _writeNode(node.memberName);
-    _storeInvocationExpression(node);
+  void visitDotShorthandMethodInvocation(
+    covariant DotShorthandMethodInvocationImpl node,
+  ) {
+    _sink.writeEnum(AstNodeTag.DotShorthandMethodInvocation);
+    _writeStringReference(node.name.lexeme);
+    _writeOptionalNode(node.typeArguments);
+    _writeNode(node.argumentList);
+    _sink.writeOptionalObject(
+      node.shorthandContext,
+      _writeDotShorthandContextResolution,
+    );
+    _sink.writeType(node.staticInvokeType);
+    _sink.writeOptionalTypeList(node.typeArgumentTypes);
+    _sink.writeOptionalObject(node.resolution, _writeInvocationResolution);
+    _storeExpression(node);
   }
 
   @override
-  void visitDotShorthandPropertyAccess(
-    covariant DotShorthandPropertyAccessImpl node,
+  void visitDotShorthandNameExpression(
+    covariant DotShorthandNameExpressionImpl node,
   ) {
-    _writeByte(Tag.DotShorthandPropertyAccess);
-    _writeByte(AstBinaryFlags.encode(isDotShorthand: node.isDotShorthand));
-    _writeNode(node.propertyName);
+    _sink.writeEnum(AstNodeTag.DotShorthandNameExpression);
+    _writeStringReference(node.name.lexeme);
+    _sink.writeOptionalObject(
+      node.shorthandContext,
+      _writeDotShorthandContextResolution,
+    );
+    _sink.writeOptionalObject(node.resolution, _writeNamedReadResolution);
     _storeExpression(node);
   }
 
   @override
   void visitDottedName(DottedName node) {
-    _writeByte(Tag.DottedName);
+    _sink.writeEnum(AstNodeTag.DottedName);
     _writeUint32(node.tokens.length);
     for (var i = 0; i < node.tokens.length; i++) {
       _writeStringReference(node.tokens[i].lexeme);
@@ -334,14 +344,14 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitDoubleLiteral(DoubleLiteral node) {
-    _writeByte(Tag.DoubleLiteral);
+    _sink.writeEnum(AstNodeTag.DoubleLiteral);
     _writeDouble(node.value);
     _storeExpression(node);
   }
 
   @override
-  void visitExtensionOverride(ExtensionOverride node) {
-    _writeByte(Tag.ExtensionOverride);
+  void visitExtensionOverride2(covariant ExtensionOverride2Impl node) {
+    _sink.writeEnum(AstNodeTag.ExtensionOverride2);
 
     _writeOptionalNode(node.importPrefix);
     _writeStringReference(node.name.lexeme);
@@ -351,12 +361,13 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
     _sink.writeElement(node.element);
     _sink.writeType(node.extendedType);
 
-    // TODO(scheglov): typeArgumentTypes?
+    _sink.writeOptionalTypeList(node.typeArgumentTypes);
+    _sink.writeType(node.legacyStaticType);
   }
 
   @override
   void visitFieldFormalParameter(covariant FieldFormalParameterImpl node) {
-    _writeByte(Tag.FieldFormalParameter);
+    _sink.writeEnum(AstNodeTag.FieldFormalParameter);
 
     _withTypeParameters(node.functionTypedSuffix?.typeParameters, () {
       _writeOptionalNode(node.functionTypedSuffix?.typeParameters);
@@ -368,52 +379,44 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitForEachPartsWithDeclaration(ForEachPartsWithDeclaration node) {
-    _writeByte(Tag.ForEachPartsWithDeclaration);
+    _sink.writeEnum(AstNodeTag.ForEachPartsWithDeclaration);
     _writeNode(node.loopVariable);
     _storeForEachParts(node);
   }
 
   @override
   void visitFormalParameterList(FormalParameterList node) {
-    _writeByte(Tag.FormalParameterList);
+    _sink.writeEnum(AstNodeTag.FormalParameterList);
     _writeNodeList(node.requiredPositionalFormalParameters);
     _writeOptionalNode(node.delimitedFormalParameters);
   }
 
   @override
   void visitForPartsWithDeclarations(ForPartsWithDeclarations node) {
-    _writeByte(Tag.ForPartsWithDeclarations);
+    _sink.writeEnum(AstNodeTag.ForPartsWithDeclarations);
     _writeNode(node.variables);
     _storeForParts(node);
   }
 
   @override
   void visitForPartsWithExpression(ForPartsWithExpression node) {
-    _writeByte(Tag.ForPartsWithExpression);
+    _sink.writeEnum(AstNodeTag.ForPartsWithExpression);
     _writeOptionalNode(node.initialization2);
     _storeForParts(node);
   }
 
   @override
-  void visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
-    _writeByte(Tag.FunctionExpressionInvocation);
-
-    _writeNode(node.function2);
-    _storeInvocationExpression(node);
-  }
-
-  @override
-  void visitFunctionReference(FunctionReference node) {
-    _writeByte(Tag.FunctionReference);
-    _writeNode(node.function2);
-    _writeOptionalNode(node.typeArguments);
+  void visitFunctionInstantiation(FunctionInstantiation node) {
+    _sink.writeEnum(AstNodeTag.FunctionInstantiation);
+    _writeNode(node.operand);
+    _writeNode(node.typeArguments);
     _sink.writeOptionalTypeList(node.typeArgumentTypes);
     _storeExpression(node);
   }
 
   @override
   void visitGenericFunctionType(covariant GenericFunctionTypeImpl node) {
-    _writeByte(Tag.GenericFunctionType);
+    _sink.writeEnum(AstNodeTag.GenericFunctionType);
 
     _writeByte(AstBinaryFlags.encode(hasQuestion: node.question != null));
 
@@ -428,7 +431,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitIfElement(IfElement node) {
-    _writeByte(Tag.IfElement);
+    _sink.writeEnum(AstNodeTag.IfElement);
     _writeNode(node.expression2);
     _writeNode(node.thenElement2);
     _writeOptionalNode(node.elseElement2);
@@ -436,7 +439,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitIfNull(IfNull node) {
-    _writeByte(Tag.IfNull);
+    _sink.writeEnum(AstNodeTag.IfNull);
     _writeNode(node.leftOperand);
     _writeNode(node.rightOperand);
     _storeExpression(node);
@@ -444,65 +447,85 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitIfNullAssignment(IfNullAssignment node) {
-    _writeByte(Tag.IfNullAssignment);
+    _sink.writeEnum(AstNodeTag.IfNullAssignment);
     _writeNode(node.target);
     _writeNode(node.value);
     _storeExpression(node);
   }
 
   @override
-  void visitImplicitCallReference(ImplicitCallReference node) {
-    _writeByte(Tag.ImplicitCallReference);
-    _writeNode(node.expression2);
-    _writeOptionalNode(node.typeArguments);
-    _sink.writeOptionalTypeList(node.typeArgumentTypes);
-
+  void visitImplicitCallTearOff(ImplicitCallTearOff node) {
+    _sink.writeEnum(AstNodeTag.ImplicitCallTearOff);
+    _writeNode(node.operand);
     _sink.writeElement(node.element);
+    _storeExpression(node);
+  }
 
+  @override
+  void visitImplicitFunctionInstantiation(
+    covariant ImplicitFunctionInstantiationImpl node,
+  ) {
+    _sink.writeEnum(AstNodeTag.ImplicitFunctionInstantiation);
+    _writeNode(node.operand);
+    _sink.writeOptionalTypeList(node.typeArgumentTypes);
+    _sink.writeByte(node.useLegacyV1Projection ? 1 : 0);
+    _storeExpression(node);
+  }
+
+  @override
+  void visitImportPrefixedAssignmentTarget(
+    covariant ImportPrefixedAssignmentTargetImpl node,
+  ) {
+    _sink.writeEnum(AstNodeTag.ImportPrefixedAssignmentTarget);
+    _writeNode(node.importPrefix);
+    _writeStringReference(node.name.lexeme);
+    _sink.writeOptionalObject(node.read, _writeNamedReadResolution);
+    _sink.writeOptionalObject(node.write, _writeNamedWriteResolution);
+  }
+
+  @override
+  void visitImportPrefixedFunctionInvocation(
+    covariant ImportPrefixedFunctionInvocationImpl node,
+  ) {
+    _sink.writeEnum(AstNodeTag.ImportPrefixedFunctionInvocation);
+    _writeNode(node.importPrefix);
+    _writeStringReference(node.name.lexeme);
+    _writeOptionalNode(node.typeArguments);
+    _writeNode(node.argumentList);
+    _sink.writeType(node.staticInvokeType);
+    _sink.writeOptionalTypeList(node.typeArgumentTypes);
+    _sink.writeOptionalObject(node.resolution, _writeInvocationResolution);
+    _storeExpression(node);
+  }
+
+  @override
+  void visitImportPrefixedNameExpression(
+    covariant ImportPrefixedNameExpressionImpl node,
+  ) {
+    _sink.writeEnum(AstNodeTag.ImportPrefixedNameExpression);
+    _writeNode(node.importPrefix);
+    _writeStringReference(node.name.lexeme);
+    _sink.writeOptionalObject(node.resolution, _writeNamedReadResolution);
     _storeExpression(node);
   }
 
   @override
   void visitImportPrefixReference(ImportPrefixReference node) {
-    _writeByte(Tag.ImportPrefixReference);
+    _sink.writeEnum(AstNodeTag.ImportPrefixReference);
     _writeStringReference(node.name.lexeme);
     _sink.writeElement(node.element);
   }
 
   @override
-  void visitIndexAssignmentTarget(covariant IndexAssignmentTargetImpl node) {
-    _writeByte(Tag.IndexAssignmentTarget);
-    _writeByte(AstBinaryFlags.encode(hasQuestion: node.question != null));
-    _writeNode(node.receiver);
-    _writeNode(node.index);
-    _sink.writeOptionalObject(node.read, _writeIndexReadResolution);
-    _sink.writeOptionalObject(node.write, _writeIndexWriteResolution);
-  }
-
-  @override
-  void visitIndexExpression(IndexExpression node) {
-    _writeByte(Tag.IndexExpression);
-    _writeByte(
-      AstBinaryFlags.encode(
-        hasPeriod: node.period != null,
-        hasQuestion: node.question != null,
-      ),
-    );
-    _writeOptionalNode(node.target2);
-    _writeNode(node.index2);
-
+  void visitIncrementOrDecrementExpression(
+    IncrementOrDecrementExpression node,
+  ) {
+    _sink.writeEnum(AstNodeTag.IncrementOrDecrementExpression);
+    _sink.writeEnum(node.operation);
+    _sink.writeEnum(node.position);
+    _writeNode(node.target);
     _sink.writeElement(node.element);
-
-    _storeExpression(node);
-  }
-
-  @override
-  void visitIndexExpression2(covariant IndexExpression2Impl node) {
-    _writeByte(Tag.IndexExpression2);
-    _writeByte(AstBinaryFlags.encode(hasQuestion: node.question != null));
-    _writeNode(node.receiver);
-    _writeNode(node.index);
-    _sink.writeOptionalObject(node.resolution, _writeIndexReadResolution);
+    _sink.writeType(node.operatorResultType);
     _storeExpression(node);
   }
 
@@ -511,7 +534,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
     var value = node.value;
 
     if (value == null) {
-      _writeByte(Tag.IntegerLiteralNull);
+      _sink.writeEnum(AstNodeTag.IntegerLiteralNull);
       _writeStringReference(node.literal.lexeme);
     } else {
       var isPositive = value >= 0;
@@ -520,16 +543,18 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
       }
 
       if (value & 0xFF == value) {
-        _writeByte(
+        _sink.writeEnum(
           isPositive
-              ? Tag.IntegerLiteralPositive1
-              : Tag.IntegerLiteralNegative1,
+              ? AstNodeTag.IntegerLiteralPositive1
+              : AstNodeTag.IntegerLiteralNegative1,
         );
         _writeStringReference(node.literal.lexeme);
         _writeByte(value);
       } else {
-        _writeByte(
-          isPositive ? Tag.IntegerLiteralPositive : Tag.IntegerLiteralNegative,
+        _sink.writeEnum(
+          isPositive
+              ? AstNodeTag.IntegerLiteralPositive
+              : AstNodeTag.IntegerLiteralNegative,
         );
         _writeStringReference(node.literal.lexeme);
         _writeUint32(value >> 32);
@@ -543,7 +568,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitInterpolationExpression(InterpolationExpression node) {
-    _writeByte(Tag.InterpolationExpression);
+    _sink.writeEnum(AstNodeTag.InterpolationExpression);
     _writeByte(
       AstBinaryFlags.encode(
         isStringInterpolationIdentifier:
@@ -555,7 +580,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitInterpolationString(InterpolationString node) {
-    _writeByte(Tag.InterpolationString);
+    _sink.writeEnum(AstNodeTag.InterpolationString);
     _writeStringReference(node.contents.lexeme);
     _writeStringReference(node.value);
   }
@@ -564,13 +589,49 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   void visitInvalidExpressionAssignmentTarget(
     InvalidExpressionAssignmentTarget node,
   ) {
-    _writeByte(Tag.InvalidExpressionAssignmentTarget);
+    _sink.writeEnum(AstNodeTag.InvalidExpressionAssignmentTarget);
+    _sink.writeOptionalObject(node.read, (_) {});
+    _sink.writeOptionalObject(node.write, (_) {});
     _writeNode(node.expression);
   }
 
   @override
+  void visitInvalidExtensionOverrideAssignmentTarget(
+    InvalidExtensionOverrideAssignmentTarget node,
+  ) {
+    _sink.writeEnum(AstNodeTag.InvalidExtensionOverrideAssignmentTarget);
+    _sink.writeOptionalObject(node.read, (_) {});
+    _sink.writeOptionalObject(node.write, (_) {});
+    _writeNode(node.extensionOverride);
+  }
+
+  @override
+  void visitInvalidExtensionOverrideExpression(
+    InvalidExtensionOverrideExpression node,
+  ) {
+    _sink.writeEnum(AstNodeTag.InvalidExtensionOverrideExpression);
+    _writeNode(node.extensionOverride);
+    _storeExpression(node);
+  }
+
+  @override
+  void visitInvalidSuperAssignmentTarget(InvalidSuperAssignmentTarget node) {
+    _sink.writeEnum(AstNodeTag.InvalidSuperAssignmentTarget);
+    _sink.writeOptionalObject(node.read, (_) {});
+    _sink.writeOptionalObject(node.write, (_) {});
+    _writeNode(node.superReference);
+  }
+
+  @override
+  void visitInvalidSuperExpression(InvalidSuperExpression node) {
+    _sink.writeEnum(AstNodeTag.InvalidSuperExpression);
+    _writeNode(node.superReference);
+    _storeExpression(node);
+  }
+
+  @override
   void visitIsExpression(IsExpression node) {
-    _writeByte(Tag.IsExpression);
+    _sink.writeEnum(AstNodeTag.IsExpression);
     _writeByte(AstBinaryFlags.encode(hasNot: node.notOperator != null));
     _writeNode(node.expression2);
     _writeNode(node.type);
@@ -579,7 +640,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitListLiteral(ListLiteral node) {
-    _writeByte(Tag.ListLiteral);
+    _sink.writeEnum(AstNodeTag.ListLiteral);
 
     _writeByte(AstBinaryFlags.encode(isConst: node.constKeyword != null));
 
@@ -591,7 +652,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitLogicalAnd(LogicalAnd node) {
-    _writeByte(Tag.LogicalAnd);
+    _sink.writeEnum(AstNodeTag.LogicalAnd);
     _writeNode(node.leftOperand);
     _writeNode(node.rightOperand);
     _storeExpression(node);
@@ -599,14 +660,14 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitLogicalNot(LogicalNot node) {
-    _writeByte(Tag.LogicalNot);
+    _sink.writeEnum(AstNodeTag.LogicalNot);
     _writeNode(node.operand);
     _storeExpression(node);
   }
 
   @override
   void visitLogicalOr(LogicalOr node) {
-    _writeByte(Tag.LogicalOr);
+    _sink.writeEnum(AstNodeTag.LogicalOr);
     _writeNode(node.leftOperand);
     _writeNode(node.rightOperand);
     _storeExpression(node);
@@ -614,7 +675,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitMapLiteralEntry(MapLiteralEntry node) {
-    _writeByte(Tag.MapLiteralEntry);
+    _sink.writeEnum(AstNodeTag.MapLiteralEntry);
     _writeByte(
       AstBinaryFlags.encode(
         hasQuestion: node.keyQuestion?.type == TokenType.QUESTION,
@@ -630,32 +691,8 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   }
 
   @override
-  void visitMethodInvocation(MethodInvocation node) {
-    _writeByte(Tag.MethodInvocation);
-
-    var operatorType = node.operator?.type;
-    _writeByte(
-      AstBinaryFlags.encode(
-        hasPeriod:
-            operatorType == TokenType.PERIOD ||
-            operatorType == TokenType.QUESTION_PERIOD,
-        hasPeriod2:
-            operatorType == TokenType.PERIOD_PERIOD ||
-            operatorType == TokenType.QUESTION_PERIOD_PERIOD,
-        hasQuestion:
-            operatorType == TokenType.QUESTION_PERIOD ||
-            operatorType == TokenType.QUESTION_PERIOD_PERIOD,
-      ),
-    );
-
-    _writeOptionalNode(node.target2);
-    _writeNode(node.methodName);
-    _storeInvocationExpression(node);
-  }
-
-  @override
   void visitNamedArgument(NamedArgument node) {
-    _writeByte(Tag.NamedArgument);
+    _sink.writeEnum(AstNodeTag.NamedArgument);
 
     _writeStringReference(node.name.lexeme);
 
@@ -664,7 +701,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitNamedType(NamedType node) {
-    _writeByte(Tag.NamedType);
+    _sink.writeEnum(AstNodeTag.NamedType);
 
     _writeByte(
       AstBinaryFlags.encode(
@@ -683,90 +720,67 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitNullAssertionExpression(NullAssertionExpression node) {
-    _writeByte(Tag.NullAssertionExpression);
+    _sink.writeEnum(AstNodeTag.NullAssertionExpression);
     _writeNode(node.operand);
     _storeExpression(node);
   }
 
   @override
   void visitNullAwareElement(NullAwareElement node) {
-    _writeByte(Tag.NullAwareElement);
+    _sink.writeEnum(AstNodeTag.NullAwareElement);
     _writeNode(node.value2);
   }
 
   @override
   void visitNullLiteral(NullLiteral node) {
-    _writeByte(Tag.NullLiteral);
+    _sink.writeEnum(AstNodeTag.NullLiteral);
     _storeExpression(node);
   }
 
   @override
   void visitParenthesizedExpression(ParenthesizedExpression node) {
-    _writeByte(Tag.ParenthesizedExpression);
+    _sink.writeEnum(AstNodeTag.ParenthesizedExpression);
     _writeNode(node.expression2);
     _storeExpression(node);
   }
 
   @override
-  void visitPostfixDecrement(PostfixDecrement node) {
-    _writeByte(Tag.PostfixDecrement);
-    _writeNode(node.target);
-    _writeIncrementOrDecrementResolution(node);
+  void visitReceiverIndexAssignmentTarget(
+    covariant ReceiverIndexAssignmentTargetImpl node,
+  ) {
+    _sink.writeEnum(AstNodeTag.ReceiverIndexAssignmentTarget);
+    _writeByte(AstBinaryFlags.encode(hasQuestion: node.question != null));
+    _writeNode(node.receiver);
+    _writeNode(node.index);
+    _sink.writeOptionalObject(node.read, _writeIndexReadResolution);
+    _sink.writeOptionalObject(node.write, _writeIndexWriteResolution);
   }
 
   @override
-  void visitPostfixIncrement(PostfixIncrement node) {
-    _writeByte(Tag.PostfixIncrement);
-    _writeNode(node.target);
-    _writeIncrementOrDecrementResolution(node);
-  }
-
-  @override
-  void visitPrefixDecrement(PrefixDecrement node) {
-    _writeByte(Tag.PrefixDecrement);
-    _writeNode(node.target);
-    _writeIncrementOrDecrementResolution(node);
-  }
-
-  @override
-  void visitPrefixedIdentifier(PrefixedIdentifier node) {
-    _writeByte(Tag.PrefixedIdentifier);
-    _writeNode(node.prefix);
-    _writeNode(node.identifier);
-
-    // TODO(scheglov): In actual prefixed identifier, the type of the identifier.
+  void visitReceiverIndexExpression(
+    covariant ReceiverIndexExpressionImpl node,
+  ) {
+    _sink.writeEnum(AstNodeTag.ReceiverIndexExpression);
+    _writeByte(AstBinaryFlags.encode(hasQuestion: node.question != null));
+    _writeNode(node.receiver);
+    _writeNode(node.index);
+    _sink.writeOptionalObject(node.resolution, _writeIndexReadResolution);
     _storeExpression(node);
   }
 
   @override
-  void visitPrefixIncrement(PrefixIncrement node) {
-    _writeByte(Tag.PrefixIncrement);
-    _writeNode(node.target);
-    _writeIncrementOrDecrementResolution(node);
-  }
-
-  @override
-  void visitPropertyAccess(PropertyAccess node) {
-    _writeByte(Tag.PropertyAccess);
-
-    var operatorType = node.operator.type;
-    _writeByte(
-      AstBinaryFlags.encode(
-        hasPeriod:
-            operatorType == TokenType.PERIOD ||
-            operatorType == TokenType.QUESTION_PERIOD,
-        hasPeriod2:
-            operatorType == TokenType.PERIOD_PERIOD ||
-            operatorType == TokenType.QUESTION_PERIOD_PERIOD,
-        hasQuestion:
-            operatorType == TokenType.QUESTION_PERIOD ||
-            operatorType == TokenType.QUESTION_PERIOD_PERIOD,
-      ),
-    );
-
-    _writeOptionalNode(node.target2);
-    _writeNode(node.propertyName);
-    // TODO(scheglov): Get from the property?
+  void visitReceiverMethodInvocation(
+    covariant ReceiverMethodInvocationImpl node,
+  ) {
+    _sink.writeEnum(AstNodeTag.ReceiverMethodInvocation);
+    _writeNode(node.receiver);
+    _writeByte(TokensWriter.astToBinaryTokenType(node.operator.type).index);
+    _writeStringReference(node.name.lexeme);
+    _writeOptionalNode(node.typeArguments);
+    _writeNode(node.argumentList);
+    _sink.writeType(node.staticInvokeType);
+    _sink.writeOptionalTypeList(node.typeArgumentTypes);
+    _sink.writeOptionalObject(node.resolution, _writeInvocationResolution);
     _storeExpression(node);
   }
 
@@ -774,10 +788,10 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   void visitReceiverPropertyAssignmentTarget(
     covariant ReceiverPropertyAssignmentTargetImpl node,
   ) {
-    _writeByte(Tag.ReceiverPropertyAssignmentTarget);
+    _sink.writeEnum(AstNodeTag.ReceiverPropertyAssignmentTarget);
     _writeNode(node.receiver);
-    _writeByte(TokensWriter.astToBinaryTokenType(node.operator.type).index);
-    _writeStringReference(node.propertyName.lexeme);
+    _sink.writeEnum(TokensWriter.astToBinaryTokenType(node.operator.type));
+    _writeStringReference(node.name.lexeme);
     _sink.writeOptionalObject(node.read, _writeNamedReadResolution);
     _sink.writeOptionalObject(node.write, _writeNamedWriteResolution);
   }
@@ -786,17 +800,17 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   void visitReceiverPropertyExtraction(
     covariant ReceiverPropertyExtractionImpl node,
   ) {
-    _writeByte(Tag.ReceiverPropertyExtraction);
+    _sink.writeEnum(AstNodeTag.ReceiverPropertyExtraction);
     _writeNode(node.receiver);
-    _writeByte(TokensWriter.astToBinaryTokenType(node.operator.type).index);
-    _writeStringReference(node.propertyName.lexeme);
+    _sink.writeEnum(TokensWriter.astToBinaryTokenType(node.operator.type));
+    _writeStringReference(node.name.lexeme);
     _sink.writeOptionalObject(node.resolution, _writeNamedReadResolution);
     _storeExpression(node);
   }
 
   @override
   void visitRecordLiteral(RecordLiteral node) {
-    _writeByte(Tag.RecordLiteral);
+    _sink.writeEnum(AstNodeTag.RecordLiteral);
     _writeByte(AstBinaryFlags.encode(isConst: node.constKeyword != null));
     _writeNodeList(node.fields2);
     _storeExpression(node);
@@ -804,14 +818,14 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitRecordLiteralNamedField(RecordLiteralNamedField node) {
-    _writeByte(Tag.RecordLiteralNamedField);
+    _sink.writeEnum(AstNodeTag.RecordLiteralNamedField);
     _writeStringReference(node.name.lexeme);
     _writeNode(node.fieldExpression2);
   }
 
   @override
   void visitRecordTypeAnnotation(RecordTypeAnnotation node) {
-    _writeByte(Tag.RecordTypeAnnotation);
+    _sink.writeEnum(AstNodeTag.RecordTypeAnnotation);
 
     _writeByte(AstBinaryFlags.encode(hasQuestion: node.question != null));
 
@@ -825,7 +839,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   void visitRecordTypeAnnotationNamedField(
     RecordTypeAnnotationNamedField node,
   ) {
-    _writeByte(Tag.RecordTypeAnnotationNamedField);
+    _sink.writeEnum(AstNodeTag.RecordTypeAnnotationNamedField);
     _writeNodeList(node.metadata);
     _writeNode(node.type);
     _writeStringReference(node.name.lexeme);
@@ -835,7 +849,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   void visitRecordTypeAnnotationNamedFields(
     RecordTypeAnnotationNamedFields node,
   ) {
-    _writeByte(Tag.RecordTypeAnnotationNamedFields);
+    _sink.writeEnum(AstNodeTag.RecordTypeAnnotationNamedFields);
     _writeNodeList(node.fields);
   }
 
@@ -843,7 +857,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   void visitRecordTypeAnnotationPositionalField(
     RecordTypeAnnotationPositionalField node,
   ) {
-    _writeByte(Tag.RecordTypeAnnotationPositionalField);
+    _sink.writeEnum(AstNodeTag.RecordTypeAnnotationPositionalField);
     _writeNodeList(node.metadata);
     _writeNode(node.type);
     _sink.writeOptionalObject(node.name, (name) {
@@ -855,7 +869,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   void visitRedirectingConstructorInvocation(
     RedirectingConstructorInvocation node,
   ) {
-    _writeByte(Tag.RedirectingConstructorInvocation);
+    _sink.writeEnum(AstNodeTag.RedirectingConstructorInvocation);
 
     _writeOptionalNode(node.constructorSelector);
     _writeNode(node.argumentList);
@@ -865,7 +879,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitRegularFormalParameter(covariant RegularFormalParameterImpl node) {
-    _writeByte(Tag.RegularFormalParameter);
+    _sink.writeEnum(AstNodeTag.RegularFormalParameter);
 
     _withTypeParameters(node.functionTypedSuffix?.typeParameters, () {
       _writeOptionalNode(node.functionTypedSuffix?.typeParameters);
@@ -877,7 +891,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitSetOrMapLiteral(SetOrMapLiteral node) {
-    _writeByte(Tag.SetOrMapLiteral);
+    _sink.writeEnum(AstNodeTag.SetOrMapLiteral);
 
     _writeByte(AstBinaryFlags.encode(isConst: node.constKeyword != null));
 
@@ -892,19 +906,8 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   }
 
   @override
-  void visitSimpleIdentifier(SimpleIdentifier node) {
-    _writeByte(Tag.SimpleIdentifier);
-    _writeStringReference(node.name);
-
-    _sink.writeElement(node.element);
-    _sink.writeOptionalTypeList(node.tearOffTypeArgumentTypes);
-
-    _storeExpression(node);
-  }
-
-  @override
   void visitSimpleStringLiteral(SimpleStringLiteral node) {
-    _writeByte(Tag.SimpleStringLiteral);
+    _sink.writeEnum(AstNodeTag.SimpleStringLiteral);
     _writeStringReference(node.literal.lexeme);
     _writeStringReference(node.value);
     _storeExpression(node);
@@ -912,7 +915,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitSpreadElement(SpreadElement node) {
-    _writeByte(Tag.SpreadElement);
+    _sink.writeEnum(AstNodeTag.SpreadElement);
     _writeByte(
       AstBinaryFlags.encode(
         hasQuestion:
@@ -923,15 +926,23 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   }
 
   @override
+  void visitStaticQualifier(StaticQualifier node) {
+    _sink.writeEnum(AstNodeTag.StaticQualifier);
+    _writeOptionalNode(node.importPrefix);
+    _writeStringReference(node.name.lexeme);
+    _sink.writeElement(node.element);
+  }
+
+  @override
   void visitStringInterpolation(StringInterpolation node) {
-    _writeByte(Tag.StringInterpolation);
+    _sink.writeEnum(AstNodeTag.StringInterpolation);
     _writeNodeList(node.elements);
     _storeExpression(node);
   }
 
   @override
   void visitSuperConstructorInvocation(SuperConstructorInvocation node) {
-    _writeByte(Tag.SuperConstructorInvocation);
+    _sink.writeEnum(AstNodeTag.SuperConstructorInvocation);
 
     _writeOptionalNode(node.constructorSelector);
     _writeNode(node.argumentList);
@@ -940,14 +951,8 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   }
 
   @override
-  void visitSuperExpression(SuperExpression node) {
-    _writeByte(Tag.SuperExpression);
-    _storeExpression(node);
-  }
-
-  @override
   void visitSuperFormalParameter(covariant SuperFormalParameterImpl node) {
-    _writeByte(Tag.SuperFormalParameter);
+    _sink.writeEnum(AstNodeTag.SuperFormalParameter);
 
     _withTypeParameters(node.functionTypedSuffix?.typeParameters, () {
       _writeOptionalNode(node.functionTypedSuffix?.typeParameters);
@@ -958,8 +963,14 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   }
 
   @override
+  void visitSuperReference(covariant SuperReferenceImpl node) {
+    _sink.writeEnum(AstNodeTag.SuperReference);
+    _sink.writeType(node.legacyStaticType);
+  }
+
+  @override
   void visitSymbolLiteral(SymbolLiteral node) {
-    _writeByte(Tag.SymbolLiteral);
+    _sink.writeEnum(AstNodeTag.SymbolLiteral);
 
     var components = node.components;
     _writeUint30(components.length);
@@ -971,33 +982,33 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitThisExpression(ThisExpression node) {
-    _writeByte(Tag.ThisExpression);
+    _sink.writeEnum(AstNodeTag.ThisExpression);
     _storeExpression(node);
   }
 
   @override
   void visitThrowExpression(ThrowExpression node) {
-    _writeByte(Tag.ThrowExpression);
+    _sink.writeEnum(AstNodeTag.ThrowExpression);
     _writeNode(node.expression2);
     _storeExpression(node);
   }
 
   @override
   void visitTypeArgumentList(TypeArgumentList node) {
-    _writeByte(Tag.TypeArgumentList);
+    _sink.writeEnum(AstNodeTag.TypeArgumentList);
     _writeNodeList(node.arguments);
   }
 
   @override
   void visitTypeLiteral(TypeLiteral node) {
-    _writeByte(Tag.TypeLiteral);
+    _sink.writeEnum(AstNodeTag.TypeLiteral);
     _writeNode(node.type);
     _storeExpression(node);
   }
 
   @override
   void visitTypeParameter(TypeParameter node) {
-    _writeByte(Tag.TypeParameter);
+    _sink.writeEnum(AstNodeTag.TypeParameter);
     _writeDeclarationName(node.name);
     _writeOptionalNode(node.bound);
     _storeDeclaration(node);
@@ -1005,16 +1016,16 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   @override
   void visitTypeParameterList(TypeParameterList node) {
-    _writeByte(Tag.TypeParameterList);
+    _sink.writeEnum(AstNodeTag.TypeParameterList);
     _writeNodeList(node.typeParameters);
   }
 
   @override
   void visitUnaryOperatorInvocation(UnaryOperatorInvocation node) {
-    _writeByte(Tag.UnaryOperatorInvocation);
+    _sink.writeEnum(AstNodeTag.UnaryOperatorInvocation);
 
     var binaryToken = TokensWriter.astToBinaryTokenType(node.operator.type);
-    _writeByte(binaryToken.index);
+    _sink.writeEnum(binaryToken);
     _writeNode(node.operand);
 
     _storeExpression(node);
@@ -1022,18 +1033,42 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   }
 
   @override
+  void visitUnqualifiedFunctionInvocation(
+    covariant UnqualifiedFunctionInvocationImpl node,
+  ) {
+    _sink.writeEnum(AstNodeTag.UnqualifiedFunctionInvocation);
+    _writeStringReference(node.name.lexeme);
+    _writeOptionalNode(node.typeArguments);
+    _writeNode(node.argumentList);
+    _sink.writeType(node.staticInvokeType);
+    _sink.writeOptionalTypeList(node.typeArgumentTypes);
+    _sink.writeOptionalObject(node.resolution, _writeInvocationResolution);
+    _storeExpression(node);
+  }
+
+  @override
   void visitUnqualifiedNameAssignmentTarget(
     covariant UnqualifiedNameAssignmentTargetImpl node,
   ) {
-    _writeByte(Tag.UnqualifiedNameAssignmentTarget);
+    _sink.writeEnum(AstNodeTag.UnqualifiedNameAssignmentTarget);
     _writeStringReference(node.name.lexeme);
     _sink.writeOptionalObject(node.read, _writeNamedReadResolution);
     _sink.writeOptionalObject(node.write, _writeNamedWriteResolution);
   }
 
   @override
+  void visitUnqualifiedNameExpression(
+    covariant UnqualifiedNameExpressionImpl node,
+  ) {
+    _sink.writeEnum(AstNodeTag.UnqualifiedNameExpression);
+    _writeStringReference(node.name.lexeme);
+    _sink.writeOptionalObject(node.resolution, _writeNamedReadResolution);
+    _storeExpression(node);
+  }
+
+  @override
   void visitVariableDeclarationList(VariableDeclarationList node) {
-    _writeByte(Tag.VariableDeclarationList);
+    _sink.writeEnum(AstNodeTag.VariableDeclarationList);
     _writeByte(
       AstBinaryFlags.encode(
         isConst: node.isConst,
@@ -1092,14 +1127,6 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
     _storeForLoopParts(node);
   }
 
-  void _storeInvocationExpression(InvocationExpression node) {
-    _writeOptionalNode(node.typeArguments);
-    _writeNode(node.argumentList);
-    _sink.writeType(node.staticInvokeType);
-    _sink.writeOptionalTypeList(node.typeArgumentTypes);
-    _storeExpression(node);
-  }
-
   void _storeRegularFormalParameter(FormalParameterImpl node, Token? keyword) {
     _writeByte(
       AstBinaryFlags.encodeFormalParameter(
@@ -1150,27 +1177,33 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
     _writeStringReference(token.lexeme);
   }
 
-  void _writeDouble(double value) {
-    _sink.writeDouble(value);
+  void _writeDotShorthandContextResolution(
+    DotShorthandContextResolutionImpl resolution,
+  ) {
+    switch (resolution) {
+      case ValidDotShorthandContextResolutionImpl():
+        _sink.writeEnum(DotShorthandContextResolutionTag.valid);
+        _sink.writeType(resolution.contextType);
+        _sink.writeType(resolution.lookupType);
+      case InvalidDotShorthandContextResolutionImpl():
+        _sink.writeEnum(DotShorthandContextResolutionTag.invalid);
+        _sink.writeType(resolution.contextType);
+    }
   }
 
-  void _writeIncrementOrDecrementResolution(
-    IncrementOrDecrementExpression node,
-  ) {
-    _sink.writeElement(node.element);
-    _sink.writeType(node.operatorResultType);
-    _storeExpression(node);
+  void _writeDouble(double value) {
+    _sink.writeDouble(value);
   }
 
   void _writeIndexReadResolution(IndexReadResolutionImpl resolution) {
     switch (resolution) {
       case DynamicIndexReadResolutionImpl():
-        _writeByte(IndexReadResolutionTag.dynamic_.index);
-      case InvalidIndexReadResolutionImpl(:var recovery):
-        _writeByte(IndexReadResolutionTag.invalid.index);
-        _sink.writeOptionalObject(recovery, _writeIndexReadResolution);
+        _sink.writeEnum(IndexReadResolutionTag.dynamic_);
+      case InvalidIndexReadResolutionImpl(:var recoveryElement):
+        _sink.writeEnum(IndexReadResolutionTag.invalid);
+        _sink.writeElement(recoveryElement);
       case MethodIndexReadResolutionImpl(:var element, :var type):
-        _writeByte(IndexReadResolutionTag.method.index);
+        _sink.writeEnum(IndexReadResolutionTag.method);
         _sink.writeElement(element);
         _sink.writeType(type);
     }
@@ -1179,46 +1212,74 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   void _writeIndexWriteResolution(IndexWriteResolutionImpl resolution) {
     switch (resolution) {
       case DynamicIndexWriteResolutionImpl():
-        _writeByte(IndexWriteResolutionTag.dynamic_.index);
-      case InvalidIndexWriteResolutionImpl(:var recovery):
-        _writeByte(IndexWriteResolutionTag.invalid.index);
-        _sink.writeOptionalObject(recovery, _writeIndexWriteResolution);
+        _sink.writeEnum(IndexWriteResolutionTag.dynamic_);
+      case InvalidIndexWriteResolutionImpl(:var recoveryElement):
+        _sink.writeEnum(IndexWriteResolutionTag.invalid);
+        _sink.writeElement(recoveryElement);
       case MethodIndexWriteResolutionImpl(:var element):
-        _writeByte(IndexWriteResolutionTag.method.index);
+        _sink.writeEnum(IndexWriteResolutionTag.method);
         _sink.writeElement(element);
+    }
+  }
+
+  void _writeInvocationResolution(InvocationResolutionImpl resolution) {
+    switch (resolution) {
+      case DynamicInvocationResolutionImpl():
+        _sink.writeEnum(InvocationResolutionTag.dynamic_);
+        _sink.writeType(resolution.type);
+      case ExecutableInvocationResolutionImpl():
+        _sink.writeEnum(InvocationResolutionTag.executable);
+        _sink.writeElement(resolution.element);
+        _sink.writeType(resolution.invokeType);
+        _sink.writeType(resolution.type);
+      case FunctionCallInvocationResolutionImpl():
+        _sink.writeEnum(InvocationResolutionTag.functionCall);
+        _sink.writeType(resolution.invokeType);
+        _sink.writeType(resolution.type);
+      case FunctionInterfaceInvocationResolutionImpl():
+        _sink.writeEnum(InvocationResolutionTag.functionInterface);
+        _sink.writeType(resolution.type);
+      case FunctionTypeInvocationResolutionImpl():
+        _sink.writeEnum(InvocationResolutionTag.functionType);
+        _sink.writeType(resolution.invokeType);
+        _sink.writeType(resolution.type);
+      case InvalidInvocationResolutionImpl():
+        _sink.writeEnum(InvocationResolutionTag.invalid);
+        _sink.writeType(resolution.type);
+        _sink.writeList(resolution.candidates, _sink.writeElement);
+        _sink.writeOptionalObject(
+          resolution.recovery,
+          _writeInvocationResolution,
+        );
     }
   }
 
   void _writeNamedReadResolution(NamedReadResolutionImpl resolution) {
     switch (resolution) {
       case DynamicPropertyReadResolutionImpl():
-        _writeByte(NamedReadResolutionTag.dynamicPropertyRead.index);
+        _sink.writeEnum(NamedReadResolutionTag.dynamicPropertyRead);
       case ExecutableTearOffResolutionImpl():
-        _writeByte(NamedReadResolutionTag.executableTearOff.index);
+        _sink.writeEnum(NamedReadResolutionTag.executableTearOff);
         _sink.writeElement(resolution.element);
       case FunctionCallTearOffResolutionImpl():
-        _writeByte(NamedReadResolutionTag.functionCallTearOff.index);
+        _sink.writeEnum(NamedReadResolutionTag.functionCallTearOff);
         _sink.writeType(resolution.type);
         _sink.writeType(resolution.associatedFunctionType);
       case FunctionInterfaceCallTearOffResolutionImpl():
-        _writeByte(NamedReadResolutionTag.functionInterfaceCallTearOff.index);
+        _sink.writeEnum(NamedReadResolutionTag.functionInterfaceCallTearOff);
         _sink.writeType(resolution.type);
       case GetterInvocationResolutionImpl():
-        _writeByte(NamedReadResolutionTag.getterInvocation.index);
+        _sink.writeEnum(NamedReadResolutionTag.getterInvocation);
         _sink.writeElement(resolution.element);
         _sink.writeType(resolution.type);
       case InvalidNamedReadResolutionImpl():
-        _writeByte(NamedReadResolutionTag.invalid.index);
-        _sink.writeType(resolution.type);
-        _sink.writeList(resolution.candidates, _sink.writeElement);
-        _sink.writeOptionalObject(resolution.recovery, (recovery) {
-          _writeNamedReadResolution(recovery);
-        });
+        _sink.writeEnum(NamedReadResolutionTag.invalid);
+        _sink.writeElement(resolution.recoveryElement);
       case RecordFieldReadResolutionImpl():
-        _writeByte(NamedReadResolutionTag.recordFieldRead.index);
+        _sink.writeEnum(NamedReadResolutionTag.recordFieldRead);
         _sink.writeType(resolution.type);
       case VariableReadResolutionImpl():
-        _writeByte(NamedReadResolutionTag.variableRead.index);
+        _sink.writeEnum(NamedReadResolutionTag.variableRead);
         _sink.writeElement(resolution.element);
         _sink.writeType(resolution.type);
     }
@@ -1227,21 +1288,17 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   void _writeNamedWriteResolution(NamedWriteResolutionImpl resolution) {
     switch (resolution) {
       case InvalidNamedWriteResolutionImpl():
-        _writeByte(NamedWriteResolutionTag.invalid.index);
-        _sink.writeType(resolution.acceptedType);
-        _sink.writeList(resolution.candidates, _sink.writeElement);
-        _sink.writeOptionalObject(resolution.recovery, (recovery) {
-          _writeNamedWriteResolution(recovery);
-        });
+        _sink.writeEnum(NamedWriteResolutionTag.invalid);
+        _sink.writeElement(resolution.recoveryElement);
       case SetterInvocationResolutionImpl():
-        _writeByte(NamedWriteResolutionTag.setterInvocation.index);
+        _sink.writeEnum(NamedWriteResolutionTag.setterInvocation);
         _sink.writeElement(resolution.element);
       case VariableWriteResolutionImpl():
-        _writeByte(NamedWriteResolutionTag.variableWrite.index);
+        _sink.writeEnum(NamedWriteResolutionTag.variableWrite);
         _sink.writeElement(resolution.element);
         _sink.writeType(resolution.acceptedType);
       case DynamicPropertyWriteResolutionImpl():
-        _writeByte(NamedWriteResolutionTag.dynamicPropertyWrite.index);
+        _sink.writeEnum(NamedWriteResolutionTag.dynamicPropertyWrite);
     }
   }
 
@@ -1257,12 +1314,7 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
   }
 
   void _writeOptionalNode(AstNode? node) {
-    if (node == null) {
-      _writeByte(Tag.Nothing);
-    } else {
-      _writeByte(Tag.Something);
-      _writeNode(node);
-    }
+    _sink.writeOptionalObject(node, _writeNode);
   }
 
   void _writeStringReference(String string) {
@@ -1276,28 +1328,5 @@ class AstBinaryWriter extends ThrowingAstVisitor2<void> {
 
   void _writeUint32(int value) {
     _sink.writeUint32(value);
-  }
-
-  /// Return `true` if the expression might be successfully serialized.
-  ///
-  /// This does not mean that the expression is constant, it just means that
-  /// we know that it might be serialized and deserialized. For example
-  /// function expressions are problematic, and are not necessary to
-  /// deserialize, so we choose not to do this.
-  static bool _isSerializableExpression(Expression? node) {
-    if (node == null) return false;
-
-    var visitor = _IsSerializableExpressionVisitor();
-    node.accept2(visitor);
-    return visitor.result;
-  }
-}
-
-class _IsSerializableExpressionVisitor extends RecursiveAstVisitor2<void> {
-  bool result = true;
-
-  @override
-  void visitFunctionExpression(FunctionExpression node) {
-    result = false;
   }
 }

@@ -23,7 +23,7 @@ from test_aot_full_replacement import host_abi
 
 class PreparedProtocolTest(unittest.TestCase):
     @contextlib.contextmanager
-    def bundle(self, suite='callbacks'):
+    def bundle(self, suite='callbacks', groups=False):
         with tempfile.TemporaryDirectory() as directory, contextlib.ExitStack() as stack:
             proof = Path(directory).resolve()
             work = proof / suite
@@ -31,7 +31,7 @@ class PreparedProtocolTest(unittest.TestCase):
             stack.enter_context(mock.patch.object(support, 'PROOF_ROOT', re.compile(re.escape(str(proof)) + '$')))
             symbols = ({'DRT_FfiCall': [100, 200, 10]} if suite == 'callouts' else
                        {'InterpreterFfiCallbackEntry': [300, 400, 10]} if suite == 'callbacks' else {})
-            for path in signed_runtime_paths(suite, work):
+            for path in signed_runtime_paths(suite, work, groups):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(('signed ' + path.name).encode())
             originals = {}
@@ -52,25 +52,25 @@ class PreparedProtocolTest(unittest.TestCase):
                 for name in ('base.sbr', 'update.sbr'):
                     (work / name).write_bytes(name.encode())
             (work / 'strict-signing/original-build-artifacts.json').write_text('{"unchanged":true}')
-            def runtime_inventory(suite, work, evidence):
+            def runtime_inventory(suite, work, evidence, groups=False):
                 return [{'path': str(path.relative_to(work)), 'sha256': support._sha(path),
                          'team_identifier': 'TEAM', 'certificate_sha1': 'A' * 40,
                          'entitlements': {}, 'hardened_runtime': True, 'machine': 'x86_64',
-                         'dependencies': []} for path in signed_runtime_paths(suite, work)]
+                         'dependencies': []} for path in signed_runtime_paths(suite, work, groups)]
             stack.enter_context(mock.patch.object(support, '_symbols', return_value=symbols))
             stack.enter_context(mock.patch.object(support, '_source_identity', return_value=('a' * 40, {'driver.py': 'b' * 64})))
             stack.enter_context(mock.patch.object(support, '_machine', return_value='x86_64'))
             stack.enter_context(mock.patch.object(support, '_strict_runtime_inventory', side_effect=runtime_inventory))
-            cases = expected_cases(suite, work, symbols)
+            cases = expected_cases(suite, work, symbols, groups)
             with contextlib.redirect_stdout(io.StringIO()):
                 manifest = support.write_prepared_manifest(
                     suite, work, originals, {'machine': 'arm64', 'tools': {}},
-                    [case['argv'] for case in cases], '14.0')
+                    [case['argv'] for case in cases], '14.0', groups)
             yield work, manifest, cases
 
-    def validate(self, work, suite):
+    def validate(self, work, suite, groups=False):
         return support.validate_prepared_manifest(work / 'prepared-manifest.json', suite,
-                                                  work.parent / 'verification')
+                                                  work.parent / 'verification', groups)
 
     def mutate_manifest(self, work, mutate):
         path = work / 'prepared-manifest.json'
@@ -79,7 +79,7 @@ class PreparedProtocolTest(unittest.TestCase):
         path.write_text(json.dumps(data))
 
     def test_complete_inventory_counts_and_pending_preparation_never_executes(self):
-        for suite, count in [('callouts', 8), ('callbacks', 19), ('full', 66)]:
+        for suite, count in [('callouts', 8), ('callbacks', 8), ('full', 66)]:
             with self.subTest(suite=suite), self.bundle(suite) as (work, manifest, cases), \
                  mock.patch.object(support.subprocess, 'run') as child:
                 self.assertEqual(len(cases), count)
@@ -92,6 +92,33 @@ class PreparedProtocolTest(unittest.TestCase):
                     self.assertTrue(support.defer_product(args, case['argv'], case['argv'][0], deferred))
                 self.assertEqual(deferred, [case['argv'] for case in cases])
                 child.assert_not_called()
+
+    def test_group_callbacks_require_dev_or_main(self):
+        parser = argparse.ArgumentParser()
+        support.add_group_callback_options(parser)
+        args = parser.parse_args(['--experimental-group-callbacks'])
+        for channel in ('dev', 'main', 'stable', 'beta'):
+            with self.subTest(channel=channel), \
+                 mock.patch.object(Path, 'read_text', return_value='CHANNEL ' + channel + '\n'):
+                if channel in ('dev', 'main'):
+                    self.assertTrue(support.group_callbacks_enabled(args, parser))
+                else:
+                    with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                        support.group_callbacks_enabled(args, parser)
+
+    def test_group_inventory_requires_explicit_consumer_opt_in(self):
+        for suite in ('callbacks', 'full'):
+            with self.subTest(suite=suite), self.bundle(suite, True) as (work, _, cases):
+                self.assertEqual(len(cases), 20 if suite == 'callbacks' else 66)
+                self.assertEqual(self.validate(work, suite, True)['test_cases'], cases)
+                with self.assertRaises(ValueError):
+                    self.validate(work, suite)
+                if suite == 'callbacks':
+                    transitions = [c for c in cases if c['id'][-2:] in ('-0', '-1', '-2', '-3')]
+                    self.assertEqual(len(transitions), 8)
+                else:
+                    self.assertTrue(all(c['argv'][-1] == '--experimental-group-callbacks'
+                                        for c in cases))
 
     def test_incomplete_argv_exit_oracle_and_provenance_mutations_rejected(self):
         changes = [lambda m: m['test_cases'].pop(),
@@ -217,7 +244,7 @@ class PreparedProtocolTest(unittest.TestCase):
             report = json.loads((work.parent / 'callbacks-results/native-results.json').read_text())
             self.assertEqual(report['status'], 'native_execution_failed')
             self.assertFalse(report['immutable_inputs_unchanged'])
-            self.assertEqual(child.call_count, 19)
+            self.assertEqual(child.call_count, len(cases))
 
     def test_clean_consumer_executes_complete_trusted_inventory_and_reports_after_verification(self):
         with self.bundle() as (work, _, cases), \
@@ -233,7 +260,7 @@ class PreparedProtocolTest(unittest.TestCase):
             report = support.run_prepared(work / 'prepared-manifest.json', 'callbacks')
             self.assertEqual(report['status'], 'native_execution_passed')
             self.assertTrue(report['immutable_inputs_unchanged'])
-            self.assertEqual(child.call_count, 19)
+            self.assertEqual(child.call_count, len(cases))
             self.assertFalse((work / 'native-results.json').exists())
 
     def test_runtime_inventory_accepts_only_system_dependencies_and_exact_self_id(self):
@@ -281,8 +308,10 @@ class DriverPreparationIsolationTest(unittest.TestCase):
         import test_aot_product_ffi_callbacks as callbacks
         import test_aot_full_replacement_ffi as full
         from native_ffi_test_support import StrictMacosSigning
-        for suite, driver in [('callouts', callouts), ('callbacks', callbacks), ('full', full)]:
-            with self.subTest(suite=suite), tempfile.TemporaryDirectory() as directory, contextlib.ExitStack() as stack:
+        for suite, driver, groups in [('callouts', callouts, False),
+                                      ('callbacks', callbacks, False), ('callbacks', callbacks, True),
+                                      ('full', full, False), ('full', full, True)]:
+            with self.subTest(suite=suite, groups=groups), tempfile.TemporaryDirectory() as directory, contextlib.ExitStack() as stack:
                 root = Path(directory).resolve()
                 proof = root / 'proof'
                 proof.mkdir()
@@ -318,9 +347,9 @@ class DriverPreparationIsolationTest(unittest.TestCase):
                             'hardened_runtime': True, 'dependencies': []}
                 if suite == 'full':
                     stack.enter_context(mock.patch.object(driver, 'verify_strict_macos_signature', side_effect=signature))
-                def inventory(suite, work, evidence):
+                def inventory(suite, work, evidence, groups=False):
                     return [dict(signature(path), path=str(path.relative_to(work)), machine='x86_64')
-                            for path in signed_runtime_paths(suite, work)]
+                            for path in signed_runtime_paths(suite, work, groups)]
                 stack.enter_context(mock.patch.object(support, '_strict_runtime_inventory', side_effect=inventory))
                 original_is_file = Path.is_file
                 stack.enter_context(mock.patch.object(Path, 'is_file', lambda path:
@@ -343,7 +372,7 @@ class DriverPreparationIsolationTest(unittest.TestCase):
                             {'format_version': 1, 'cases': mutations, 'positive_cases': positives}))
                     elif str(producer) in command:
                         out = Path(command[command.index(str(producer)) + 3]); out.mkdir()
-                        for name in ('valid.json', 'tampered.json', 'expired.json'):
+                        for name in ('valid.json', 'tampered.json', 'expired.json', 'profile-mismatch.json'):
                             (out / name).write_text('{}')
                     else:
                         outputs = [value.split('=', 1)[1] for value in command
@@ -356,6 +385,11 @@ class DriverPreparationIsolationTest(unittest.TestCase):
                 child = stack.enter_context(mock.patch.object(driver.subprocess, 'run', side_effect=compile_only))
                 args = ['fixture', '--prepare-only', '--target-os=macos', '--target-arch=x64',
                         '--build-dir=' + str(build), '--work-dir=' + str(work), '--macos-signing-identity=test-identity']
+                if groups:
+                    args.append('--experimental-group-callbacks')
+                    original_read_text = Path.read_text
+                    stack.enter_context(mock.patch.object(Path, 'read_text', lambda path, *a, **kw:
+                        'CHANNEL dev\n' if path.name == 'VERSION' else original_read_text(path, *a, **kw)))
                 if suite == 'full':
                     args += ['--envelope-producer=' + str(producer), '--envelope-packages=' + str(producer_packages),
                              '--envelope-dart=' + str(producer_dart)]
@@ -368,7 +402,14 @@ class DriverPreparationIsolationTest(unittest.TestCase):
                     self.assertNotIn(forbidden, output.getvalue())
                 manifest = json.loads((work / 'prepared-manifest.json').read_text())
                 self.assertEqual(manifest['status'], 'prepared_runtime_pending')
-                self.assertEqual(len(manifest['test_cases']), {'callouts': 8, 'callbacks': 19, 'full': 66}[suite])
+                self.assertEqual(len(manifest['test_cases']), {'callouts': 8, 'callbacks': 20 if groups else 8, 'full': 66}[suite])
+                self.assertEqual(manifest['test_cases'], expected_cases(suite, work, symbols, groups))
+                for call in child.call_args_list:
+                    command = list(map(str, call.args[0]))
+                    if Path(command[0]).name == 'gen_snapshot_product':
+                        output = next(value for value in command if value.startswith('--macho='))
+                        shared = groups and not output.endswith('/baseline.snapshot')
+                        self.assertEqual('--experimental-shared-data' in command, shared, output)
                 native_commands = [call.args[0] for call in child.call_args_list if str(call.args[0][0]) == 'clang']
                 self.assertEqual(len(native_commands), 1)
                 self.assertIn('x86_64', native_commands[0])

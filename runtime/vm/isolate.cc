@@ -12,6 +12,7 @@
 #include "platform/atomic.h"
 #include "platform/growable_array.h"
 #include "platform/text_buffer.h"
+#include "vm/autorelease_pool_scope.h"
 #include "vm/canonical_tables.h"
 #include "vm/class_finalizer.h"
 #include "vm/code_observers.h"
@@ -1439,6 +1440,7 @@ bool Isolate::HasPendingMessages() {
 
 MessageHandler::MessageStatus IsolateMessageHandler::HandleMessage(
     std::unique_ptr<Message> message) {
+  AutoreleasePoolScope autorelease_pool;
 #ifdef DEBUG
   CheckAccess();
 #endif
@@ -1878,9 +1880,6 @@ Isolate::~Isolate() {
 
   free(name_);
   delete field_table_;
-#if defined(DART_INCLUDE_SIMULATOR)
-  delete simulator_;
-#endif
   delete message_handler_;
   message_handler_ =
       nullptr;  // Fail fast if we send messages to a dead isolate.

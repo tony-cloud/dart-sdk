@@ -246,7 +246,7 @@ NativeCallable<ScalarCallback> createImmutableGroupCallback(int offset) {
 }
 
 @pragma('vm:entry-point')
-List<int> prepareCallbacks(String path, int poolSize) {
+List<int> prepareCallbacks(String path, int poolSize, bool includeGroup) {
   final lib = DynamicLibrary.open(path);
   final localStatic = NativeCallable<ScalarCallback>.isolateLocal(staticTarget,
       exceptionalReturn: -7002);
@@ -306,10 +306,12 @@ List<int> prepareCallbacks(String path, int poolSize) {
       void Function(Pointer<NativeFunction<RecordListener>>)>('FullPostRecord');
   post(listener!.nativeFunction, 7);
   postRecord(recordListener!.nativeFunction);
-  // Capture only deep-immutable scalars in group-bound closures.
-  final int amount = Plugin().read() + 7;
-  group = createImmutableGroupCallback(amount);
-  callbackObjects.add(group!);
+  if (includeGroup) {
+    // Capture only deep-immutable scalars in group-bound closures.
+    final int amount = Plugin().read() + 7;
+    group = createImmutableGroupCallback(amount);
+    callbackObjects.add(group!);
+  }
   for (var i = 0; i < poolSize; ++i) {
     final int index = i;
     pool.add(NativeCallable<ScalarCallback>.isolateLocal(
@@ -325,7 +327,7 @@ List<int> prepareCallbacks(String path, int poolSize) {
     local.nativeFunction.address,
     aggregate.nativeFunction.address,
     listener!.nativeFunction.address,
-    group!.nativeFunction.address,
+    if (includeGroup) group!.nativeFunction.address,
     recordListener!.nativeFunction.address,
     for (final callback in pool) callback.nativeFunction.address
   ];

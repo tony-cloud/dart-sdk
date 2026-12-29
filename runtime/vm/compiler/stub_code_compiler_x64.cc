@@ -542,7 +542,8 @@ void StubCodeCompiler::GenerateFfiCallbackTrampolineStub() {
   // code size of this shared stub.
   {
     // Save all registers which might hold arguments.
-    __ PushRegistersAligned(kArgumentRegisterSet, 5 * target::kWordSize);
+    __ PushRegistersAligned(kArgumentRegisterSet,
+                            target::CallbackMetadata::InstanceSize());
     COMPILE_ASSERT(RAX != CallingConventions::kArg1Reg);
     __ movq(CallingConventions::kArg1Reg, RAX);
     __ movq(CallingConventions::kArg2Reg, RSP);
@@ -559,15 +560,16 @@ void StubCodeCompiler::GenerateFfiCallbackTrampolineStub() {
     __ movq(R10, Address(RSP, 4 * target::kWordSize));  // caller_vm_tag
 
     // Restore the arguments.
-    __ PopRegistersAligned(kArgumentRegisterSet, 5 * target::kWordSize);
+    __ PopRegistersAligned(kArgumentRegisterSet,
+                           target::CallbackMetadata::InstanceSize());
 
     __ pushq(R10);  // save caller_vm_tag
     __ pushq(R13);  // save caller_thread
   }
 
   Label tail;
-  __ cmpq(TMP, Immediate(0));
-  __ j(NOT_ZERO, &tail);
+  __ cmpq(TMP, Immediate(CallbackMetadata::kCall));
+  __ j(NOT_EQUAL, &tail);
 
   const RegisterSet return_registers(
       (1 << CallingConventions::kReturnReg) |
@@ -631,6 +633,10 @@ void StubCodeCompiler::GenerateFfiCallbackTrampolineStub() {
     __ Breakpoint();
   }
 #endif
+}
+
+void StubCodeCompiler::GenerateInterpretedFfiCallbackTrampolineStub() {
+  __ Breakpoint();  // currently only used in ARM64 runtimes.
 }
 
 void StubCodeCompiler::GenerateDispatchTableNullErrorStub() {

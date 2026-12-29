@@ -7,6 +7,7 @@ library;
 
 import 'package:_fe_analyzer_shared/src/deferred_function_literal_heuristic.dart';
 import 'package:_fe_analyzer_shared/src/flow_analysis/flow_analysis.dart';
+import 'package:_fe_analyzer_shared/src/scanner/token.dart';
 import 'package:_fe_analyzer_shared/src/types/shared_type.dart';
 import 'package:analyzer/dart/ast/syntactic_entity.dart';
 import 'package:analyzer/dart/element/element.dart';
@@ -30,7 +31,7 @@ Set<Object> _computeExplicitlyTypedParameterSet(
   FunctionExpression functionExpression,
 ) {
   List<FormalParameter> parameters =
-      functionExpression.parameters?.parameters ?? const [];
+      functionExpression.parameters?.allFormalParameters ?? const [];
   Set<Object> result = {};
   int unnamedParameterIndex = 0;
   for (var formalParameter in parameters) {
@@ -58,54 +59,33 @@ Map<Object, InternalFormalParameterElement> _computeParameterMap(
   };
 }
 
-/// Specialization of [InvocationInferrer] for performing type inference on AST
-/// nodes of type [Annotation] that resolve to a constructor invocation.
-class AnnotationInferrer extends FullInvocationInferrer<AnnotationImpl> {
-  /// The identifier pointing to the constructor that's being invoked, or `null`
-  /// if a constructor name couldn't be found (should only happen when
-  /// recovering from errors).  If the constructor is generic, this identifier's
-  /// static element will be updated to point to a
-  /// [SubstitutedConstructorElementImpl] with type arguments filled in.
-  final SimpleIdentifierImpl? constructorName;
-
-  AnnotationInferrer({
+/// Specialization of [InvocationInferrer] for applying an argument list to a
+/// value or implicit `call` receiver.
+class CallInvocationInferrer
+    extends FullInvocationInferrer<CallInvocationImpl> {
+  CallInvocationInferrer({
     required super.resolver,
     required super.node,
     required super.argumentList,
     required super.contextType,
     required super.whyNotPromotedArguments,
     required super.target,
-    required this.constructorName,
   }) : super._();
 
   @override
-  bool get _isConst => true;
-
-  @override
-  bool get _isGenericInferenceDisabled => !resolver.genericMetadataIsEnabled;
-
-  @override
-  bool get _needsTypeArgumentBoundsCheck => true;
+  SyntacticEntity get _errorEntity => node.receiver;
 
   @override
   TypeArgumentListImpl? get _typeArguments => node.typeArguments;
 
   @override
   List<FormalParameterElement>? _storeResult(
-    List<DartType>? typeArgumentTypes,
-    FunctionType? invokeType,
+    List<TypeImpl>? typeArgumentTypes,
+    FunctionTypeImpl? invokeType,
   ) {
-    if (invokeType != null) {
-      var elementOrMember = node.element as InternalConstructorElement;
-      var constructorElement = SubstitutedConstructorElementImpl.from2(
-        elementOrMember.baseElement,
-        invokeType.returnType as InterfaceType,
-      );
-      constructorName?.element = constructorElement;
-      node.element = constructorElement;
-      return constructorElement.formalParameters;
-    }
-    return null;
+    node.typeArgumentTypes = typeArgumentTypes;
+    node.staticInvokeType = invokeType ?? DynamicTypeImpl.instance;
+    return super._storeResult(typeArgumentTypes, invokeType);
   }
 }
 
@@ -127,6 +107,13 @@ class ConstructorInvocationInferrer
 
   @override
   bool get _isConst => node.isConst;
+
+  /// Without generic metadata, the type arguments of a constructor invoked by
+  /// an annotation are not inferred.
+  @override
+  bool get _isGenericInferenceDisabled {
+    return node.parent2 is AnnotationImpl && !resolver.genericMetadataIsEnabled;
+  }
 
   @override
   bool get _needsTypeArgumentBoundsCheck => true;
@@ -166,9 +153,9 @@ class ConstructorInvocationInferrer
 }
 
 /// Specialization of [InvocationInferrer] for performing type inference on AST
-/// nodes of type [DotShorthandConstructorInvocation].
+/// nodes of type [DotShorthandConstructorInvocation2].
 class DotShorthandConstructorInvocationInferrer
-    extends FullInvocationInferrer<DotShorthandConstructorInvocationImpl> {
+    extends FullInvocationInferrer<DotShorthandConstructorInvocation2Impl> {
   DotShorthandConstructorInvocationInferrer({
     required super.resolver,
     required super.node,
@@ -179,7 +166,7 @@ class DotShorthandConstructorInvocationInferrer
   }) : super._();
 
   @override
-  SimpleIdentifierImpl get _errorEntity => node.constructorName;
+  Token get _errorEntity => node.name;
 
   @override
   bool get _isConst => node.isConst;
@@ -210,25 +197,11 @@ class DotShorthandConstructorInvocationInferrer
         node.element!.baseElement,
         constructedType as InterfaceType,
       );
-      node.constructorName.element = constructorElement;
+      node.element = constructorElement;
       return constructorElement.formalParameters;
     }
     return null;
   }
-}
-
-/// Specialization of [InvocationInferrer] for performing type inference on AST
-/// nodes of type [DotShorthandInvocation].
-class DotShorthandInvocationInferrer
-    extends InvocationExpressionInferrer<DotShorthandInvocationImpl> {
-  DotShorthandInvocationInferrer({
-    required super.resolver,
-    required super.node,
-    required super.argumentList,
-    required super.contextType,
-    required super.whyNotPromotedArguments,
-    required super.target,
-  }) : super._();
 }
 
 /// Specialization of [InvocationInferrer] for performing type inference on AST
@@ -395,6 +368,7 @@ abstract class FullInvocationInferrer<Node extends AstNodeImpl>
         );
         isFirstStage = false;
       }
+      _finishDeferredFunctionLiterals();
     }
 
     if (inferrer != null) {
@@ -464,23 +438,6 @@ abstract class FullInvocationInferrer<Node extends AstNodeImpl>
 }
 
 /// Specialization of [InvocationInferrer] for performing type inference on AST
-/// nodes of type [FunctionExpressionInvocation].
-class FunctionExpressionInvocationInferrer
-    extends InvocationExpressionInferrer<FunctionExpressionInvocationImpl> {
-  FunctionExpressionInvocationInferrer({
-    required super.resolver,
-    required super.node,
-    required super.argumentList,
-    required super.contextType,
-    required super.whyNotPromotedArguments,
-    required super.target,
-  }) : super._();
-
-  @override
-  ExpressionImpl get _errorEntity => node.function2;
-}
-
-/// Specialization of [InvocationInferrer] for performing type inference on AST
 /// nodes derived from [InvocationExpression].
 abstract class InvocationExpressionInferrer<
   Node extends InvocationExpressionImpl
@@ -515,7 +472,7 @@ abstract class InvocationExpressionInferrer<
 /// Base class containing functionality for performing type inference on AST
 /// nodes that invoke a method, function, or constructor.
 ///
-/// This class may be used directly for inference of [ExtensionOverride],
+/// This class may be used directly for inference of [ExtensionOverride2],
 /// [RedirectingConstructorInvocation], or [SuperConstructorInvocation].
 class InvocationInferrer<Node extends AstNodeImpl> {
   final ResolverVisitor resolver;
@@ -529,6 +486,21 @@ class InvocationInferrer<Node extends AstNodeImpl> {
   /// This is used to select the proper error to report if the number of type
   /// arguments supplied is incorrect.
   final InvocationTarget? target;
+
+  /// The zero-based index of the last argument visited, or -1 if no argument
+  /// has been visited yet.
+  ///
+  /// This is used to detect whether the flow analysis state changes made by an
+  /// argument that was visited out of order still need to be accounted for (see
+  /// [FlowAnalysis.recordArgumentVisitOrderException]).
+  int lastArgumentVisited = -1;
+
+  /// The greatest zero-based index of any argument visited so far, or -1 if no
+  /// argument has been visited yet.
+  ///
+  /// This is used to detect when an argument is being visited out of order, so
+  /// that [FlowAnalysis.argumentVisitOrderException_begin] needs to be called.
+  int maxArgumentVisited = -1;
 
   /// Prepares to perform type inference on an invocation expression of type
   /// [Node].
@@ -555,6 +527,7 @@ class InvocationInferrer<Node extends AstNodeImpl> {
       _resolveDeferredFunctionLiterals(
         deferredFunctionLiterals: deferredFunctionLiterals,
       );
+      _finishDeferredFunctionLiterals();
     }
   }
 
@@ -563,6 +536,20 @@ class InvocationInferrer<Node extends AstNodeImpl> {
   /// corresponding parameter, but it can be different for certain primitive
   /// numeric operations.
   TypeImpl _computeContextForArgument(TypeImpl parameterType) => parameterType;
+
+  /// Performs any final actions that need to be done after inferring all
+  /// deferred function literals.
+  ///
+  /// This method should be called once after all arguments have been inferred.
+  /// If none of the arguments are function literals, it needn't be called at
+  /// all.
+  void _finishDeferredFunctionLiterals() {
+    if (lastArgumentVisited != argumentList.arguments2.length - 1) {
+      resolver.flowAnalysis.flow?.recordArgumentVisitOrderException(
+        offset: argumentList.rightParenthesis.offset,
+      );
+    }
+  }
 
   /// If the invocation being processed is a call to `identical`, informs flow
   /// analysis about it, so that it can do appropriate promotions.
@@ -595,6 +582,20 @@ class InvocationInferrer<Node extends AstNodeImpl> {
     var flow = resolver.flowAnalysis.flow;
     var arguments = argumentList.arguments2;
     for (var deferredArgument in deferredFunctionLiterals) {
+      var argument = arguments[deferredArgument.index];
+      // If any argument that follows this one in the source code has already
+      // been visited, then this argument is being visited out of order.
+      bool isOutOfOrder = maxArgumentVisited > deferredArgument.index;
+      if (isOutOfOrder) {
+        flow?.argumentVisitOrderException_begin(offset: argument.offset);
+      } else if (lastArgumentVisited != deferredArgument.index - 1) {
+        // This argument is being visited in its natural source position, but
+        // the argument that precedes it in the source code wasn't the argument
+        // that was visited most recently, so an argument was visited out of
+        // order in the meantime. Account for the state changes it made before
+        // visiting this argument.
+        flow?.recordArgumentVisitOrderException(offset: argument.offset);
+      }
       var parameter = deferredArgument.parameter;
       TypeImpl parameterContextType;
       if (parameter != null) {
@@ -606,13 +607,19 @@ class InvocationInferrer<Node extends AstNodeImpl> {
       } else {
         parameterContextType = UnknownInferredType.instance;
       }
-      var argument = arguments[deferredArgument.index];
       var expression = argument.argumentExpression2;
       resolver.analyzeExpression(
         expression,
         SharedTypeSchemaView(parameterContextType),
       );
       expression = resolver.popRewrite()!;
+      if (isOutOfOrder) {
+        flow?.argumentVisitOrderException_end(offset: argument.end);
+      }
+      lastArgumentVisited = deferredArgument.index;
+      if (deferredArgument.index > maxArgumentVisited) {
+        maxArgumentVisited = deferredArgument.index;
+      }
       if (argument is NamedArgumentImpl) {
         argument.argumentExpression2 = expression;
       } else {
@@ -690,6 +697,8 @@ class InvocationInferrer<Node extends AstNodeImpl> {
           SharedTypeSchemaView(parameterContextType),
         );
         var rewritten = resolver.popRewrite()!;
+        lastArgumentVisited = i;
+        maxArgumentVisited = i;
         if (argument is NamedArgumentImpl) {
           argument.argumentExpression2 = rewritten;
         } else {
@@ -734,11 +743,11 @@ class InvocationInferrer<Node extends AstNodeImpl> {
   }
 }
 
-/// Specialization of [InvocationInferrer] for performing type inference on AST
-/// nodes of type [MethodInvocation].
-class MethodInvocationInferrer
-    extends InvocationExpressionInferrer<MethodInvocationImpl> {
-  MethodInvocationInferrer({
+/// Performs invocation inference for a canonical direct named function
+/// invocation, including repeated resolution of top-level initializers.
+class NamedFunctionInvocationInferrer<Node extends NamedFunctionInvocationImpl>
+    extends FullInvocationInferrer<Node> {
+  NamedFunctionInvocationInferrer({
     required super.resolver,
     required super.node,
     required super.argumentList,
@@ -747,40 +756,80 @@ class MethodInvocationInferrer
     required super.target,
   }) : super._();
 
+  Element? get _invokedElement => switch (node.resolution) {
+    ExecutableInvocationResolutionImpl(:var element) => element,
+    InvalidInvocationResolutionImpl(
+      recovery: ExecutableInvocationResolutionImpl(:var element),
+    ) =>
+      element,
+    _ => null,
+  };
+
   @override
   bool get _isIdentical {
-    var invokedMethod = node.methodName.element;
-    return invokedMethod is TopLevelFunctionElement &&
-        invokedMethod.isDartCoreIdentical &&
+    var invokedFunction = switch (node.resolution) {
+      ExecutableInvocationResolutionImpl(:var element) => element,
+      InvalidInvocationResolutionImpl(
+        recovery: ExecutableInvocationResolutionImpl(:var element),
+      ) =>
+        element,
+      _ => null,
+    };
+    return invokedFunction is TopLevelFunctionElementImpl &&
+        invokedFunction.isDartCoreIdentical &&
         node.argumentList.arguments2.length == 2;
   }
 
+  TypeImpl? get _receiverType {
+    if (node case ReceiverMethodInvocationImpl(
+      receiver: ExpressionImpl(:var staticType),
+    )) {
+      return staticType;
+    }
+    if (node is CascadeMethodInvocationImpl) {
+      return resolver.instanceReceiverType(
+        node.thisOrAncestorOfType2<CascadeExpressionImpl>()!.target2,
+      );
+    }
+    return null;
+  }
+
+  @override
+  TypeArgumentListImpl? get _typeArguments => node.typeArguments;
+
   @override
   TypeImpl _computeContextForArgument(TypeImpl parameterType) {
-    var argumentContextType = super._computeContextForArgument(parameterType);
-    var targetType = node.realTarget2?.staticType;
-    if (targetType != null) {
-      argumentContextType = resolver.typeSystem.refineNumericInvocationContext(
-        targetType,
-        node.methodName.element,
+    if (_receiverType case var receiverType?) {
+      return resolver.typeSystem.refineNumericInvocationContext(
+        receiverType,
+        _invokedElement,
         contextType,
         parameterType,
       );
     }
-    return argumentContextType;
+    return super._computeContextForArgument(parameterType);
   }
 
   @override
   TypeImpl _refineReturnType(TypeImpl returnType) {
-    var targetType = node.realTarget2?.staticType;
-    if (targetType != null) {
-      returnType = resolver.typeSystem
-          .refineNumericInvocationType(targetType, node.methodName.element, [
+    if (_receiverType case var receiverType?) {
+      return resolver.typeSystem
+          .refineNumericInvocationType(receiverType, _invokedElement, [
             for (var argument in node.argumentList.arguments2)
               argument.argumentExpression2.typeOrThrow,
           ], returnType);
     }
     return returnType;
+  }
+
+  @override
+  List<FormalParameterElement>? _storeResult(
+    List<TypeImpl>? typeArgumentTypes,
+    FunctionTypeImpl? invokeType,
+  ) {
+    node.typeArgumentTypes = typeArgumentTypes;
+    node.staticInvokeType = invokeType ?? DynamicTypeImpl.instance;
+    return super._storeResult(typeArgumentTypes, invokeType);
   }
 }
 

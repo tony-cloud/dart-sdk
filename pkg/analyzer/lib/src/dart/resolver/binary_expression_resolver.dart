@@ -79,7 +79,7 @@ class BinaryExpressionResolver {
       SharedTypeSchemaView(_typeSystem.makeNullable(contextType)),
     );
     left = _resolver.popRewrite()!;
-    var t1 = left.typeOrThrow;
+    var t1 = _resolver.instanceReceiverType(left);
 
     // - Let `T2` be the type of `e2` inferred with context type `J`, where:
     //   - If `K` is `_`, `J = T1`.
@@ -96,10 +96,11 @@ class BinaryExpressionResolver {
     flow?.ifNullExpression_rightBegin(
       _resolver.flowAnalysis.getExpressionInfo(left),
       SharedTypeView(t1),
+      offset: node.operator.offset,
     );
     _resolver.analyzeExpression(right, SharedTypeSchemaView(j));
     right = _resolver.popRewrite()!;
-    flow?.ifNullExpression_end();
+    flow?.ifNullExpression_end(offset: node.end);
     var t2 = right.typeOrThrow;
 
     // - Let `T` be `UP(NonNull(T1), T2)`.
@@ -144,6 +145,7 @@ class BinaryExpressionResolver {
       leftOperand: node.leftOperand,
       rightOperand: node.rightOperand,
       isAnd: true,
+      operatorOffset: node.operator.offset,
     );
   }
 
@@ -153,6 +155,7 @@ class BinaryExpressionResolver {
       leftOperand: node.leftOperand,
       rightOperand: node.rightOperand,
       isAnd: false,
+      operatorOffset: node.operator.offset,
     );
   }
 
@@ -174,27 +177,23 @@ class BinaryExpressionResolver {
     BinaryOperatorInvocationImpl node, {
     required bool notEqual,
   }) {
-    var leftOperand = node.leftOperand as ExpressionImpl;
-    _resolver.analyzeExpression(
-      leftOperand,
-      SharedTypeSchemaView(UnknownInferredType.instance),
-    );
-    var left = _resolver.popRewrite()!;
+    var leftOperand = node.leftOperand;
+    var left = _resolver.analyzeInstanceReceiver(leftOperand);
 
     var flowAnalysis = _resolver.flowAnalysis;
     var flow = flowAnalysis.flow;
     ExpressionInfo? leftInfo;
-    var leftExtensionOverride = left is ExtensionOverride;
-    if (!leftExtensionOverride) {
+    var leftExtensionOverride = left is ExtensionOverride2;
+    if (left is ExpressionImpl && !leftExtensionOverride) {
       leftInfo = flowAnalysis.getExpressionInfo(left);
+    } else if (left is SuperReference) {
+      leftInfo = flow?.superExpression();
     }
 
     // When evaluating exactly a dot shorthand in the RHS, we save the LHS type
     // to provide the context type for the shorthand.
-    var leftType = left.staticType;
-    if (leftType != null &&
-        left is! SuperExpression &&
-        _resolver.isDotShorthand(node.rightOperand)) {
+    var leftType = left is ExpressionImpl ? left.staticType : null;
+    if (leftType != null && _resolver.isDotShorthand(node.rightOperand)) {
       _resolver.pushDotShorthandContext(
         node.rightOperand,
         SharedTypeSchemaView(leftType),
@@ -215,7 +214,7 @@ class BinaryExpressionResolver {
         node,
         flow.equalityOperation_end(
           leftInfo,
-          SharedTypeView(left.typeOrThrow),
+          SharedTypeView(_resolver.instanceReceiverType(left)),
           flowAnalysis.getExpressionInfo(right),
           SharedTypeView(right.typeOrThrow),
           notEqual: notEqual,
@@ -245,16 +244,28 @@ class BinaryExpressionResolver {
       );
     }
 
-    if (left is SimpleIdentifierImpl && right is NullLiteralImpl) {
-      var element = left.element;
-      if (element is PromotableElementImpl &&
-          flowAnalysis.isDefinitelyUnassigned(left, element)) {
+    PromotableElementImpl? unassignedElement(InstanceReceiverImpl expression) {
+      var element = switch (expression) {
+        UnqualifiedNameExpressionImpl(
+          resolution: VariableReadResolutionImpl(:var element),
+        ) =>
+          element,
+        _ => null,
+      };
+      if (expression is ExpressionImpl &&
+          element is PromotableElementImpl &&
+          flowAnalysis.isDefinitelyUnassigned(expression, element)) {
+        return element;
+      }
+      return null;
+    }
+
+    if (right is NullLiteralImpl) {
+      if (unassignedElement(left) != null) {
         reportNullComparison(left, node.operator);
       }
-    } else if (right is SimpleIdentifierImpl && left is NullLiteralImpl) {
-      var element = right.element;
-      if (element is PromotableElementImpl &&
-          flowAnalysis.isDefinitelyUnassigned(right, element)) {
+    } else if (left is NullLiteralImpl) {
+      if (unassignedElement(right) != null) {
         reportNullComparison(node.operator, right);
       }
     }
@@ -265,12 +276,13 @@ class BinaryExpressionResolver {
     required ExpressionImpl leftOperand,
     required ExpressionImpl rightOperand,
     required bool isAnd,
+    required int operatorOffset,
   }) {
     var left = leftOperand;
     var right = rightOperand;
     var flow = _resolver.flowAnalysis.flow;
 
-    flow?.logicalBinaryOp_begin();
+    flow?.logicalBinaryOp_begin(offset: node.offset);
     _resolver.analyzeExpression(
       left,
       SharedTypeSchemaView(_typeProvider.boolType),
@@ -284,6 +296,7 @@ class BinaryExpressionResolver {
       _resolver.flowAnalysis.getExpressionInfo(left),
       node,
       isAnd: isAnd,
+      offset: operatorOffset,
     );
     _resolver.checkUnreachableNode(right);
 
@@ -302,6 +315,7 @@ class BinaryExpressionResolver {
       flow?.logicalBinaryOp_end(
         _resolver.flowAnalysis.getExpressionInfo(right),
         isAnd: isAnd,
+        offset: node.end,
       ),
     );
 
@@ -316,7 +330,7 @@ class BinaryExpressionResolver {
     BinaryOperatorInvocationImpl node,
     TypeImpl contextType,
   ) {
-    var left = node.leftOperand as ExpressionImpl;
+    var left = node.leftOperand;
 
     var invokeType = node.element?.type;
     TypeImpl rightContextType;
@@ -325,7 +339,9 @@ class BinaryExpressionResolver {
       // using the operator method's parameter type.
       var rightParam = invokeType.formalParameters[0];
       rightContextType = _typeSystem.refineNumericInvocationContext(
-        left.staticType,
+        left is ExpressionImpl
+            ? left.staticType
+            : _resolver.instanceReceiverType(left),
         node.element,
         contextType,
         rightParam.type,
@@ -351,11 +367,7 @@ class BinaryExpressionResolver {
   }
 
   void _resolveUnsupportedOperator(BinaryOperatorInvocationImpl node) {
-    _resolver.analyzeExpression(
-      node.leftOperand as ExpressionImpl,
-      _resolver.operations.unknownType,
-    );
-    _resolver.popRewrite();
+    _resolver.analyzeInstanceReceiver(node.leftOperand);
     _resolver.analyzeExpression(
       node.rightOperand,
       _resolver.operations.unknownType,
@@ -368,15 +380,11 @@ class BinaryExpressionResolver {
     BinaryOperatorInvocationImpl node, {
     required TypeImpl contextType,
   }) {
-    var left = node.leftOperand as ExpressionImpl;
+    var left = node.leftOperand;
 
-    _resolver.analyzeExpression(
-      left,
-      SharedTypeSchemaView(UnknownInferredType.instance),
-    );
-    left = _resolver.popRewrite()!;
+    left = _resolver.analyzeInstanceReceiver(left);
 
-    if (left is SuperExpressionImpl) {
+    if (left is SuperReferenceImpl) {
       if (SuperContext.of(left) != SuperContext.valid) {
         _resolver.analyzeExpression(
           node.rightOperand,
@@ -399,9 +407,9 @@ class BinaryExpressionResolver {
     String methodName, {
     bool promoteLeftTypeToNonNull = false,
   }) {
-    var leftOperand = node.leftOperand as ExpressionImpl;
+    var leftOperand = node.leftOperand;
 
-    if (leftOperand is ExtensionOverrideImpl) {
+    if (leftOperand is ExtensionOverride2Impl) {
       var extension = leftOperand.element;
       var member = extension.getMethod(methodName);
       if (member == null) {
@@ -420,7 +428,7 @@ class BinaryExpressionResolver {
       return;
     }
 
-    var leftType = leftOperand.typeOrThrow;
+    var leftType = _resolver.instanceReceiverType(leftOperand);
 
     if (identical(leftType, NeverTypeImpl.instance)) {
       _resolver.diagnosticReporter.report(
@@ -445,7 +453,7 @@ class BinaryExpressionResolver {
 
     node.element = result.getter2 as InternalMethodElement?;
     if (result.needsGetterError) {
-      if (leftOperand is SuperExpression) {
+      if (leftOperand is SuperReference) {
         _diagnosticReporter.report(
           diag.undefinedSuperOperator
               .withArguments(operator: methodName, type: leftType)
@@ -462,13 +470,13 @@ class BinaryExpressionResolver {
   }
 
   void _resolveUserDefinableType(BinaryOperatorInvocationImpl node) {
-    var leftOperand = node.leftOperand as ExpressionImpl;
+    var leftOperand = node.leftOperand;
 
     TypeImpl leftType;
-    if (leftOperand is ExtensionOverrideImpl) {
+    if (leftOperand is ExtensionOverride2Impl) {
       leftType = leftOperand.extendedType!;
     } else {
-      leftType = leftOperand.typeOrThrow;
+      leftType = _resolver.instanceReceiverType(leftOperand);
       leftType = _typeSystem.resolveToBound(leftType);
     }
 
@@ -485,7 +493,7 @@ class BinaryExpressionResolver {
     } else {
       staticType ??= InvalidTypeImpl.instance;
     }
-    if (leftOperand is! ExtensionOverride) {
+    if (leftOperand is! ExtensionOverride2) {
       staticType = _typeSystem.refineBinaryExpressionType(
         leftType,
         node.operator.type,

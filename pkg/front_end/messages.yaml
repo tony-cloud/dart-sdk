@@ -2416,16 +2416,6 @@ illegalMixinDueToConstructorsCause:
   problemMessage: "This constructor prevents using '#className' as a mixin."
   severity: CONTEXT
 
-extensionTypeDeclaresAbstractMember:
-  pseudoSharedCode: EXTENSION_TYPE_WITH_ABSTRACT_MEMBER
-  parameters: none
-  problemMessage: "Extension types can't declare abstract members."
-  correctionMessage: "Try providing an implementation for the member."
-  script: |
-    extension type ET(int id) {
-      void method();
-    }
-
 extensionDeclaresInstanceField:
   pseudoSharedCode: EXTENSION_DECLARES_INSTANCE_FIELD
   parameters: none
@@ -4558,6 +4548,15 @@ unavailableDartLibrary:
   problemMessage: "Dart library '#uri' is not available on this platform."
   script: |
     import "dart:non_existing_library";
+
+deprecatedJsInteropLibraryImport:
+  parameters:
+    Uri uri: The URI of the deprecated JS interop library.
+  problemMessage: |
+    Import of deprecated JS interop library '#uri' is not allowed.
+    Deprecated JS interop libraries are planned for removal in Dart 4.0.
+    Migrate to 'package:web' and 'dart:js_interop' (see https://dart.dev/interop/js-interop/past-js-interop), or temporarily enable the 'deprecated-js-interop' option.
+  external: test/deprecated_js_interop_library_import_test.dart
 
 unsupportedPlatformDartLibraryImport:
   parameters:
@@ -7238,6 +7237,11 @@ wasmExternMemoryMissingAnnotation:
   problemMessage: "This external getter returns a memory instance, but no annotation describing it was found"
   correctionMessage: "Try adding a `@MemoryType()` or `@Import.memory()` annotation."
 
+wasmSharedMemoryMissingMaximum:
+  parameters: none
+  problemMessage: "A shared WebAssembly memory must specify a maximum size."
+  correctionMessage: "Try specifying a maximum size."
+
 wasmConstantLaneOutOfRange:
   parameters:
     String name: The lane name.
@@ -7826,3 +7830,8 @@ dartExternalEffectMalformedPragma:
     const bar = 'external-effect';
     @pragma(bar)
     external void foo(Object? x);
+
+augmentationExtendsClassAlreadyPresentCause:
+  parameters: none
+  problemMessage: "The previous 'extends' clause."
+  severity: CONTEXT

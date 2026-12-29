@@ -793,6 +793,13 @@ PrimaryConstructorDeclaration
         metadata
           Annotation
             atSign: @
+            expression: UnqualifiedNameExpression
+              name: foo
+              resolution: GetterInvocationResolution
+                element: <testLibrary>::@class::A::@getter::foo
+                invokeType: int Function()
+                type: int
+              staticType: int
             name: SimpleIdentifier
               token: foo
               element: <testLibrary>::@class::A::@getter::foo
@@ -1102,6 +1109,13 @@ PrimaryConstructorDeclaration
         metadata
           Annotation
             atSign: @
+            expression: UnqualifiedNameExpression
+              name: foo
+              resolution: GetterInvocationResolution
+                element: <testLibrary>::@getter::foo
+                invokeType: int Function()
+                type: int
+              staticType: int
             name: SimpleIdentifier
               token: foo
               element: <testLibrary>::@getter::foo
@@ -1120,6 +1134,13 @@ PrimaryConstructorDeclaration
           metadata
             Annotation
               atSign: @
+              expression: UnqualifiedNameExpression
+                name: foo
+                resolution: GetterInvocationResolution
+                  element: <testLibrary>::@class::A::@getter::foo
+                  invokeType: int Function()
+                  type: int
+                staticType: int
               name: SimpleIdentifier
                 token: foo
                 element: <testLibrary>::@class::A::@getter::foo
@@ -1132,7 +1153,14 @@ PrimaryConstructorDeclaration
           name: x
           defaultClause: FormalParameterDefaultClause
             separator: =
-            value2: SimpleIdentifier
+            value2: UnqualifiedNameExpression
+              name: foo
+              resolution: GetterInvocationResolution
+                element: <testLibrary>::@class::A::@getter::foo
+                invokeType: int Function()
+                type: int
+              staticType: int
+            value(v1): SimpleIdentifier
               token: foo
               element: <testLibrary>::@class::A::@getter::foo
               staticType: int
@@ -1384,7 +1412,13 @@ ClassDeclaration
           AssertInitializer
             assertKeyword: assert
             leftParenthesis: (
-            condition2: SimpleIdentifier
+            condition2: UnqualifiedNameExpression
+              name: x
+              resolution: VariableReadResolution
+                element: <testLibrary>::@class::A::@constructor::new::@formalParameter::x
+                type: bool
+              staticType: bool
+            condition(v1): SimpleIdentifier
               token: x
               element: <testLibrary>::@class::A::@constructor::new::@formalParameter::x
               staticType: bool
@@ -1394,7 +1428,13 @@ ClassDeclaration
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: SimpleIdentifier
+                expression2: UnqualifiedNameExpression
+                  name: y
+                  resolution: VariableReadResolution
+                    element: <testLibrary>::@class::A::@constructor::new::@formalParameter::y
+                    type: bool
+                  staticType: bool
+                expression(v1): SimpleIdentifier
                   token: y
                   element: <testLibrary>::@class::A::@constructor::new::@formalParameter::y
                   staticType: bool
@@ -1409,9 +1449,11 @@ ClassDeclaration
             leftParenthesis: (
             condition2: LogicalNot
               operator: !
-              operand: SimpleIdentifier
-                token: x
-                element: <testLibrary>::@class::A::@constructor::new::@formalParameter::x
+              operand: UnqualifiedNameExpression
+                name: x
+                resolution: VariableReadResolution
+                  element: <testLibrary>::@class::A::@constructor::new::@formalParameter::x
+                  type: bool
                 staticType: bool
               staticType: bool
             condition(v1): PrefixExpression
@@ -1430,9 +1472,11 @@ ClassDeclaration
               ExpressionStatement
                 expression2: LogicalNot
                   operator: !
-                  operand: SimpleIdentifier
-                    token: y
-                    element: <testLibrary>::@class::A::@constructor::new::@formalParameter::y
+                  operand: UnqualifiedNameExpression
+                    name: y
+                    resolution: VariableReadResolution
+                      element: <testLibrary>::@class::A::@constructor::new::@formalParameter::y
+                      type: bool
                     staticType: bool
                   staticType: bool
                 expression(v1): PrefixExpression
@@ -1464,6 +1508,13 @@ PrimaryConstructorBody
   metadata
     Annotation
       atSign: @
+      expression: UnqualifiedNameExpression
+        name: deprecated
+        resolution: GetterInvocationResolution
+          element: dart:core::@getter::deprecated
+          invokeType: Deprecated Function()
+          type: Deprecated
+        staticType: Deprecated
       name: SimpleIdentifier
         token: deprecated
         element: dart:core::@getter::deprecated
@@ -1491,6 +1542,13 @@ PrimaryConstructorBody
   metadata
     Annotation
       atSign: @
+      expression: UnqualifiedNameExpression
+        name: deprecated
+        resolution: GetterInvocationResolution
+          element: dart:core::@getter::deprecated
+          invokeType: Deprecated Function()
+          type: Deprecated
+        staticType: Deprecated
       name: SimpleIdentifier
         token: deprecated
         element: dart:core::@getter::deprecated
@@ -1526,7 +1584,12 @@ PrimaryConstructorBody
     AssertInitializer
       assertKeyword: assert
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: UnqualifiedNameExpression
+        name: x
+        resolution: InvalidNamedReadResolution
+          recoveryElement: <null>
+        staticType: InvalidType
+      condition(v1): SimpleIdentifier
         token: x
         element: <null>
         staticType: InvalidType
@@ -1536,12 +1599,71 @@ PrimaryConstructorBody
       leftBracket: {
       statements
         ExpressionStatement
-          expression2: SimpleIdentifier
+          expression2: UnqualifiedNameExpression
+            name: y
+            resolution: InvalidNamedReadResolution
+              recoveryElement: <null>
+            staticType: InvalidType
+          expression(v1): SimpleIdentifier
             token: y
             element: <null>
             staticType: InvalidType
           semicolon: ;
       rightBracket: }
+''');
+  }
+
+  test_primaryConstructorBody_noDeclaration_flowAnalysis_deadCode() async {
+    // Even though there is no primary constructor declaration, flow analysis
+    // is performed on the primary constructor body, so unreachable code is
+    // reported.
+    await resolveTestCodeWithDiagnostics(r'''
+class A {
+  this {
+//^^^^
+// [diag.primaryConstructorBodyWithoutDeclaration] A primary constructor body requires a primary constructor declaration.
+    return;
+    0;
+// [diag.deadCode][column 5][length 6] Dead code.
+  }
+}
+''');
+  }
+
+  test_primaryConstructorBody_noDeclaration_flowAnalysis_definiteAssignment() async {
+    // Even though there is no primary constructor declaration, flow analysis
+    // is performed on the primary constructor body, so the use of an
+    // unassigned local variable is reported.
+    await resolveTestCodeWithDiagnostics(r'''
+class A {
+  this {
+//^^^^
+// [diag.primaryConstructorBodyWithoutDeclaration] A primary constructor body requires a primary constructor declaration.
+    int v;
+    v;
+//  ^
+// [diag.notAssignedPotentiallyNonNullableLocalVariable] The non-nullable local variable 'v' must be assigned before it can be used.
+  }
+}
+''');
+  }
+
+  test_primaryConstructorBody_noDeclaration_flowAnalysis_promotion() async {
+    // Even though there is no primary constructor declaration, flow analysis
+    // is performed on the primary constructor body, so `i` is promoted to
+    // `int`.
+    await resolveTestCodeWithDiagnostics(r'''
+int? f() => 0;
+class A {
+  this {
+//^^^^
+// [diag.primaryConstructorBodyWithoutDeclaration] A primary constructor body requires a primary constructor declaration.
+    var i = f();
+    if (i != null) {
+      i.isEven;
+    }
+  }
+}
 ''');
   }
 
@@ -1561,7 +1683,13 @@ PrimaryConstructorBody
     AssertInitializer
       assertKeyword: assert
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@class::A::@constructor::new::@formalParameter::a
+          type: bool
+        staticType: bool
+      condition(v1): SimpleIdentifier
         token: a
         element: <testLibrary>::@class::A::@constructor::new::@formalParameter::a
         staticType: bool
@@ -1578,10 +1706,24 @@ class A(final int A()) {
 }
 ''');
 
-    var node = result.findNode.singleFunctionExpressionInvocation;
+    var node = result.findNode.singleCallInvocation;
     assertResolvedNodeText(node, r'''
-FunctionExpressionInvocation
-  function2: SimpleIdentifier
+CallInvocation
+  receiver: UnqualifiedNameExpression
+    name: A
+    resolution: VariableReadResolution
+      element: <testLibrary>::@class::A::@constructor::new::@formalParameter::A
+      type: int Function()
+    staticType: int Function()
+  argumentList: ArgumentList
+    leftParenthesis: (
+    rightParenthesis: )
+  resolution: FunctionTypeInvocationResolution
+    invokeType: int Function()
+    type: int
+  staticType: int
+V1: FunctionExpressionInvocation
+  function: SimpleIdentifier
     token: A
     element: <testLibrary>::@class::A::@constructor::new::@formalParameter::A
     staticType: int Function()
@@ -1611,7 +1753,13 @@ PrimaryConstructorBody
     AssertInitializer
       assertKeyword: assert
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@class::A::@constructor::new::@formalParameter::a
+          type: bool
+        staticType: bool
+      condition(v1): SimpleIdentifier
         token: a
         element: <testLibrary>::@class::A::@constructor::new::@formalParameter::a
         staticType: bool
@@ -1633,10 +1781,24 @@ class B(this.A) {
 }
 ''');
 
-    var node = result.findNode.singleFunctionExpressionInvocation;
+    var node = result.findNode.singleCallInvocation;
     assertResolvedNodeText(node, r'''
-FunctionExpressionInvocation
-  function2: SimpleIdentifier
+CallInvocation
+  receiver: UnqualifiedNameExpression
+    name: A
+    resolution: VariableReadResolution
+      element: <testLibrary>::@class::B::@constructor::new::@formalParameter::A
+      type: int Function()
+    staticType: int Function()
+  argumentList: ArgumentList
+    leftParenthesis: (
+    rightParenthesis: )
+  resolution: FunctionTypeInvocationResolution
+    invokeType: int Function()
+    type: int
+  staticType: int
+V1: FunctionExpressionInvocation
+  function: SimpleIdentifier
     token: A
     element: <testLibrary>::@class::B::@constructor::new::@formalParameter::A
     staticType: int Function()
@@ -1665,7 +1827,13 @@ PrimaryConstructorBody
     AssertInitializer
       assertKeyword: assert
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@class::A::@constructor::new::@formalParameter::a
+          type: bool
+        staticType: bool
+      condition(v1): SimpleIdentifier
         token: a
         element: <testLibrary>::@class::A::@constructor::new::@formalParameter::a
         staticType: bool
@@ -1692,7 +1860,13 @@ PrimaryConstructorBody
     AssertInitializer
       assertKeyword: assert
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@class::B::@constructor::new::@formalParameter::a
+          type: bool
+        staticType: bool
+      condition(v1): SimpleIdentifier
         token: a
         element: <testLibrary>::@class::B::@constructor::new::@formalParameter::a
         staticType: bool
@@ -1710,10 +1884,24 @@ class B(super.A) extends A {
 }
 ''');
 
-    var node = result.findNode.singleFunctionExpressionInvocation;
+    var node = result.findNode.singleCallInvocation;
     assertResolvedNodeText(node, r'''
-FunctionExpressionInvocation
-  function2: SimpleIdentifier
+CallInvocation
+  receiver: UnqualifiedNameExpression
+    name: A
+    resolution: VariableReadResolution
+      element: <testLibrary>::@class::B::@constructor::new::@formalParameter::A
+      type: int Function()
+    staticType: int Function()
+  argumentList: ArgumentList
+    leftParenthesis: (
+    rightParenthesis: )
+  resolution: FunctionTypeInvocationResolution
+    invokeType: int Function()
+    type: int
+  staticType: int
+V1: FunctionExpressionInvocation
+  function: SimpleIdentifier
     token: A
     element: <testLibrary>::@class::B::@constructor::new::@formalParameter::A
     staticType: int Function()
@@ -1746,13 +1934,26 @@ PrimaryConstructorBody
       leftBracket: {
       statements
         ExpressionStatement
-          expression2: SimpleIdentifier
+          expression2: UnqualifiedNameExpression
+            name: a
+            resolution: GetterInvocationResolution
+              element: <testLibrary>::@class::A::@getter::a
+              invokeType: int Function()
+              type: int
+            staticType: int
+          expression(v1): SimpleIdentifier
             token: a
             element: <testLibrary>::@class::A::@getter::a
             staticType: int
           semicolon: ;
         ExpressionStatement
-          expression2: SimpleIdentifier
+          expression2: UnqualifiedNameExpression
+            name: foo
+            resolution: ExecutableTearOffResolution
+              element: <testLibrary>::@class::A::@method::foo
+              type: void Function()
+            staticType: void Function()
+          expression(v1): SimpleIdentifier
             token: foo
             element: <testLibrary>::@class::A::@method::foo
             staticType: void Function()
@@ -1782,13 +1983,26 @@ PrimaryConstructorBody
       leftBracket: {
       statements
         ExpressionStatement
-          expression2: SimpleIdentifier
+          expression2: UnqualifiedNameExpression
+            name: a
+            resolution: GetterInvocationResolution
+              element: <testLibrary>::@class::A::@getter::a
+              invokeType: int Function()
+              type: int
+            staticType: int
+          expression(v1): SimpleIdentifier
             token: a
             element: <testLibrary>::@class::A::@getter::a
             staticType: int
           semicolon: ;
         ExpressionStatement
-          expression2: SimpleIdentifier
+          expression2: UnqualifiedNameExpression
+            name: foo
+            resolution: ExecutableTearOffResolution
+              element: <testLibrary>::@class::A::@method::foo
+              type: void Function()
+            staticType: void Function()
+          expression(v1): SimpleIdentifier
             token: foo
             element: <testLibrary>::@class::A::@method::foo
             staticType: void Function()
@@ -1818,13 +2032,25 @@ PrimaryConstructorBody
       leftBracket: {
       statements
         ExpressionStatement
-          expression2: SimpleIdentifier
+          expression2: UnqualifiedNameExpression
+            name: a
+            resolution: VariableReadResolution
+              element: <testLibrary>::@class::A::@constructor::new::@formalParameter::a
+              type: int
+            staticType: int
+          expression(v1): SimpleIdentifier
             token: a
             element: <testLibrary>::@class::A::@constructor::new::@formalParameter::a
             staticType: int
           semicolon: ;
         ExpressionStatement
-          expression2: SimpleIdentifier
+          expression2: UnqualifiedNameExpression
+            name: foo
+            resolution: ExecutableTearOffResolution
+              element: <testLibrary>::@class::A::@method::foo
+              type: void Function()
+            staticType: void Function()
+          expression(v1): SimpleIdentifier
             token: foo
             element: <testLibrary>::@class::A::@method::foo
             staticType: void Function()
@@ -1879,13 +2105,26 @@ PrimaryConstructorBody
       leftBracket: {
       statements
         ExpressionStatement
-          expression2: SimpleIdentifier
+          expression2: UnqualifiedNameExpression
+            name: a
+            resolution: GetterInvocationResolution
+              element: <testLibrary>::@class::A::@getter::a
+              invokeType: int Function()
+              type: int
+            staticType: int
+          expression(v1): SimpleIdentifier
             token: a
             element: <testLibrary>::@class::A::@getter::a
             staticType: int
           semicolon: ;
         ExpressionStatement
-          expression2: SimpleIdentifier
+          expression2: UnqualifiedNameExpression
+            name: foo
+            resolution: ExecutableTearOffResolution
+              element: <testLibrary>::@class::B::@method::foo
+              type: void Function()
+            staticType: void Function()
+          expression(v1): SimpleIdentifier
             token: foo
             element: <testLibrary>::@class::B::@method::foo
             staticType: void Function()
@@ -1910,7 +2149,13 @@ FieldDeclaration
       VariableDeclaration
         name: bar
         equals: =
-        initializer2: SimpleIdentifier
+        initializer2: UnqualifiedNameExpression
+          name: foo
+          resolution: VariableReadResolution
+            element: <testLibrary>::@class::A::@constructor::new::@formalParameter::foo
+            type: int
+          staticType: int
+        initializer(v1): SimpleIdentifier
           token: foo
           element: <testLibrary>::@class::A::@constructor::new::@formalParameter::foo
           staticType: int
@@ -1936,7 +2181,13 @@ FieldDeclaration
       VariableDeclaration
         name: bar
         equals: =
-        initializer2: SimpleIdentifier
+        initializer2: UnqualifiedNameExpression
+          name: foo
+          resolution: VariableReadResolution
+            element: <testLibrary>::@class::A::@constructor::new::@formalParameter::foo
+            type: int
+          staticType: int
+        initializer(v1): SimpleIdentifier
           token: foo
           element: <testLibrary>::@class::A::@constructor::new::@formalParameter::foo
           staticType: int
@@ -1965,7 +2216,12 @@ FieldDeclaration
       VariableDeclaration
         name: bar
         equals: =
-        initializer2: SimpleIdentifier
+        initializer2: UnqualifiedNameExpression
+          name: foo
+          resolution: InvalidNamedReadResolution
+            recoveryElement: <null>
+          staticType: InvalidType
+        initializer(v1): SimpleIdentifier
           token: foo
           element: <null>
           staticType: InvalidType
@@ -1994,7 +2250,12 @@ FieldDeclaration
       VariableDeclaration
         name: bar
         equals: =
-        initializer2: SimpleIdentifier
+        initializer2: UnqualifiedNameExpression
+          name: foo
+          resolution: InvalidNamedReadResolution
+            recoveryElement: <null>
+          staticType: InvalidType
+        initializer(v1): SimpleIdentifier
           token: foo
           element: <null>
           staticType: InvalidType

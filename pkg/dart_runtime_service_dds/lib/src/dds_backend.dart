@@ -5,6 +5,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dart_runtime_service/dart_runtime_service.dart';
 import 'package:devtools_shared/devtools_extensions_io.dart';
@@ -18,8 +19,12 @@ import 'package:shelf_proxy/shelf_proxy.dart';
 import 'package:vm_service/vm_service.dart' as vm;
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'dds_client.dart';
+import 'dds_expression_evaluator.dart';
 import 'dds_isolate_manager.dart';
 import 'dds_rpcs.dart';
+import 'dds_stream_manager.dart';
+import 'rpc_extensions.dart';
 
 final _logger = Logger('DartRuntimeServiceDdsBackend');
 
@@ -65,6 +70,7 @@ class DartRuntimeServiceDdsBackend
   late final shelf.Handler _httpHandler;
 
   late final DdsIsolateManager _isolateManager;
+  late final DdsStreamManager _streamManager;
   late final WebSocketChannel _webSocketChannel;
   late final vm.VmService _vmServiceClient;
   late final DdsRpcHandlers _rpcHandlers;
@@ -72,10 +78,24 @@ class DartRuntimeServiceDdsBackend
   @override
   DdsIsolateManager get isolateManager => _isolateManager;
 
+  DdsStreamManager get streamManager => _streamManager;
+
+  @override
+  ExpressionEvaluator? get expressionEvaluator => _expressionEvaluator;
+  late final DdsExpressionEvaluator _expressionEvaluator;
+
   vm.VmService get vmServiceClient => _vmServiceClient;
 
   @override
   shelf.Handler get httpHandler => _httpHandler;
+
+  @override
+  ClientManager<DartRuntimeServiceDdsBackend> clientManagerBuilder() {
+    return DdsClientManager(
+      backend: this,
+      eventStreamMethods: frontend.eventStreams,
+    );
+  }
 
   /// Sets the external DevTools URI to redirect DevTools requests to.
   void setExternalDevToolsUri(Uri uri) {
@@ -182,18 +202,62 @@ class DartRuntimeServiceDdsBackend
     final wsUri = _convertToWebSocketUri(remoteVmServiceUri);
     _webSocketChannel = WebSocketChannel.connect(wsUri);
 
-    _vmServiceClient = vm.VmService(
-      _webSocketChannel.stream.cast<String>(),
-      (String message) => _webSocketChannel.sink.add(message),
+    final stringStreamController = StreamController<String>();
+    _webSocketChannel.stream.listen(
+      (Object? data) {
+        switch (data) {
+          case final String text:
+            stringStreamController.add(text);
+          case final Uint8List binaryData:
+            try {
+              final binaryEvent = BinaryStreamEvent.fromData(binaryData);
+              frontend.eventStreams.streamNotify(
+                data: binaryEvent,
+                streamId: binaryEvent.streamId,
+              );
+            } catch (e, st) {
+              _logger.warning(
+                'Failed to handle binary event from target VM',
+                e,
+                st,
+              );
+            }
+        }
+      },
+      onError: stringStreamController.addError,
+      onDone: stringStreamController.close,
     );
 
-    _isolateManager = DdsIsolateManager(
-      backend: this,
-      vmServiceClient: _vmServiceClient,
+    _vmServiceClient = vm.VmService(
+      stringStreamController.stream,
+      (String message) => _webSocketChannel.sink.add(message),
+      disposeHandler: () async {
+        await _webSocketChannel.sink.close();
+      },
     );
-    await _isolateManager.initializeIsolates();
+
+    unawaited(
+      _vmServiceClient.onDone.then(
+        (_) => frontend.shutdown(),
+        onError: (e, st) => frontend.shutdown(),
+      ),
+    );
+
+    _isolateManager = DdsIsolateManager(vmServiceClient: _vmServiceClient);
+
+    _streamManager = DdsStreamManager(backend: this);
+
+    _expressionEvaluator = DdsExpressionEvaluator(
+      backend: this,
+      clients: frontend.clients,
+    );
 
     _rpcHandlers = DdsRpcHandlers(this);
+
+    // 5. Initialize DDS core streams and logging repositories.
+    await _streamManager.initialize();
+
+    await _isolateManager.initializeIsolates();
   }
 
   @override
@@ -201,6 +265,7 @@ class DartRuntimeServiceDdsBackend
 
   @override
   Future<void> shutdown() async {
+    await _streamManager.shutdown();
     await _vmServiceClient.dispose();
     await _webSocketChannel.sink.close();
   }
@@ -213,6 +278,13 @@ class DartRuntimeServiceDdsBackend
     required Uri httpUri,
     required Uri wsUri,
   }) async {
+    try {
+      await _vmServiceClient.yieldControlToDds(uri: httpUri);
+    } on vm.RPCError catch (e, st) {
+      _logger.severe('Failed to yield control to DDS', e, st);
+      rethrow;
+    }
+
     final hostedDtd = _hostedDartToolingDaemon;
     final secret = hostedDtd?.secret;
     if (hostedDtd != null && secret != null) {
@@ -239,6 +311,21 @@ class DartRuntimeServiceDdsBackend
 
   @override
   Future<void> onServerShutdown() async {}
+
+  @override
+  void onClientSubscribe(Client client, String streamId) {
+    _streamManager.onClientSubscribe(client, streamId);
+  }
+
+  @override
+  Future<bool> onStreamListen({
+    required Map<String, Object?> params,
+    required String streamId,
+  }) => _streamManager.onStreamListen(params: params, streamId: streamId);
+
+  @override
+  Future<void> onStreamCancel({required String streamId}) =>
+      _streamManager.onStreamCancel(streamId: streamId);
 
   Uri _convertToWebSocketUri(Uri uri) {
     var scheme = uri.scheme;
@@ -290,9 +377,15 @@ class DartRuntimeServiceDdsBackend
   }) async {
     try {
       final response = await _vmServiceClient.callMethod(method, args: args);
-      return response.toJson();
+      // Return the untouched raw JSON map (`response.json!`) rather than
+      // `response.toJson()`. `package:vm_service` model `toJson()` methods
+      // strip VM-private fields (such as `_heaps`, `_profiler`, and `_Zone`),
+      // omit nested `@Instance` (`kind: 'Null'`) fields that
+      // `createServiceObject` converts to `null`, and overwrite custom `type`
+      // values with `'Response'`.
+      return response.json!;
     } on vm.SentinelException catch (e) {
-      return e.sentinel.toJson();
+      return e.sentinel.json!;
     } on vm.RPCError catch (e) {
       throw json_rpc.RpcException(e.code, e.message, data: e.data);
     }

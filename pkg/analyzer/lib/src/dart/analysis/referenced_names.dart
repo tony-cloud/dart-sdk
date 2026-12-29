@@ -191,7 +191,7 @@ class _LocalNameScope {
 
   void addFormalParameters(FormalParameterList? parameterList) {
     if (parameterList != null) {
-      for (var p in parameterList.parameters) {
+      for (var p in parameterList.allFormalParameters) {
         add(p.name);
       }
     }
@@ -232,12 +232,6 @@ class _ReferencedNamesComputer extends UnifyingAstVisitor2<void> {
   });
 
   @override
-  void visitAssignmentExpression(AssignmentExpression node) {
-    _addCompoundAssignmentOperator(node.operator);
-    super.visitAssignmentExpression(node);
-  }
-
-  @override
   void visitBlock(Block node) {
     _LocalNameScope outerScope = localScope;
     try {
@@ -249,8 +243,15 @@ class _ReferencedNamesComputer extends UnifyingAstVisitor2<void> {
   }
 
   @override
+  void visitCascadePropertyAssignmentTarget(
+    CascadePropertyAssignmentTarget node,
+  ) {
+    names.add(node.name.lexeme);
+  }
+
+  @override
   void visitCascadePropertyExtraction(CascadePropertyExtraction node) {
-    names.add(node.propertyName.lexeme);
+    names.add(node.name.lexeme);
   }
 
   @override
@@ -272,6 +273,20 @@ class _ReferencedNamesComputer extends UnifyingAstVisitor2<void> {
       super.visitClassTypeAlias(node);
     } finally {
       localScope = outerScope;
+    }
+  }
+
+  @override
+  void visitCombinatorName(CombinatorName node) {
+    names.add(node.name.lexeme);
+  }
+
+  @override
+  void visitCommentReferenceComponent(CommentReferenceComponent node) {
+    var name = node.name.lexeme;
+    if (node.period != null ||
+        !localScope.contains(name) && !importPrefixNames.contains(name)) {
+      names.add(name);
     }
   }
 
@@ -310,6 +325,14 @@ class _ReferencedNamesComputer extends UnifyingAstVisitor2<void> {
     }
     _addIfNotShadowed(node.name, hasImportPrefix: node.importPrefix != null);
     node.typeArguments?.accept2(this);
+  }
+
+  @override
+  void visitDotShorthandConstructorInvocation2(
+    DotShorthandConstructorInvocation2 node,
+  ) {
+    names.add(node.name.lexeme);
+    super.visitDotShorthandConstructorInvocation2(node);
   }
 
   @override
@@ -357,6 +380,31 @@ class _ReferencedNamesComputer extends UnifyingAstVisitor2<void> {
   }
 
   @override
+  void visitImportPrefixedAssignmentTarget(
+    ImportPrefixedAssignmentTarget node,
+  ) {
+    names.add(node.name.lexeme);
+    super.visitImportPrefixedAssignmentTarget(node);
+  }
+
+  @override
+  void visitImportPrefixedNameExpression(ImportPrefixedNameExpression node) {
+    names.add(node.name.lexeme);
+    super.visitImportPrefixedNameExpression(node);
+  }
+
+  @override
+  void visitIncrementOrDecrementExpression(
+    IncrementOrDecrementExpression node,
+  ) {
+    names.add(switch (node.operation) {
+      IncrementOrDecrementOperation.increment => '+',
+      IncrementOrDecrementOperation.decrement => '-',
+    });
+    node.visitChildren2(this);
+  }
+
+  @override
   void visitMethodDeclaration(MethodDeclaration node) {
     _LocalNameScope outerScope = localScope;
     try {
@@ -386,6 +434,42 @@ class _ReferencedNamesComputer extends UnifyingAstVisitor2<void> {
   }
 
   @override
+  void visitParsedCascadeName(ParsedCascadeName node) {
+    names.add(node.name.lexeme);
+  }
+
+  @override
+  void visitParsedDotShorthandName(ParsedDotShorthandName node) {
+    names.add(node.name.lexeme);
+  }
+
+  @override
+  void visitParsedNameAccess(ParsedNameAccess node) {
+    names.add(node.name.lexeme);
+    super.visitParsedNameAccess(node);
+  }
+
+  @override
+  void visitParsedNameAccessAssignmentTarget(
+    ParsedNameAccessAssignmentTarget node,
+  ) {
+    names.add(node.name.lexeme);
+    super.visitParsedNameAccessAssignmentTarget(node);
+  }
+
+  @override
+  void visitParsedUnqualifiedName(ParsedUnqualifiedName node) {
+    _addIfNotShadowed(node.name, hasImportPrefix: false);
+  }
+
+  @override
+  void visitParsedUnqualifiedNameAssignmentTarget(
+    ParsedUnqualifiedNameAssignmentTarget node,
+  ) {
+    _addIfNotShadowed(node.name, hasImportPrefix: false);
+  }
+
+  @override
   void visitPatternField(PatternField node) {
     if (node.effectiveName case var name?) {
       names.add(name);
@@ -395,64 +479,17 @@ class _ReferencedNamesComputer extends UnifyingAstVisitor2<void> {
   }
 
   @override
-  void visitPostfixDecrement(PostfixDecrement node) {
-    names.add('-');
-    node.visitChildren2(this);
-  }
-
-  @override
-  void visitPostfixIncrement(PostfixIncrement node) {
-    names.add('+');
-    node.visitChildren2(this);
-  }
-
-  @override
-  void visitPrefixDecrement(PrefixDecrement node) {
-    names.add('-');
-    node.visitChildren2(this);
-  }
-
-  @override
-  void visitPrefixIncrement(PrefixIncrement node) {
-    names.add('+');
-    node.visitChildren2(this);
-  }
-
-  @override
   void visitReceiverPropertyAssignmentTarget(
     ReceiverPropertyAssignmentTarget node,
   ) {
-    names.add(node.propertyName.lexeme);
+    names.add(node.name.lexeme);
     super.visitReceiverPropertyAssignmentTarget(node);
   }
 
   @override
   void visitReceiverPropertyExtraction(ReceiverPropertyExtraction node) {
-    names.add(node.propertyName.lexeme);
+    names.add(node.name.lexeme);
     super.visitReceiverPropertyExtraction(node);
-  }
-
-  @override
-  void visitSimpleIdentifier(SimpleIdentifier node) {
-    // Ignore all declarations.
-    if (node.inDeclarationContext()) {
-      return;
-    }
-    // Prepare name.
-    String name = node.name;
-    // Ignore names shadowed by local elements.
-    if (node.isQualified) {
-      // Cannot be local.
-    } else {
-      if (localScope.contains(name)) {
-        return;
-      }
-      if (importPrefixNames.contains(name)) {
-        return;
-      }
-    }
-    // Do add the name.
-    names.add(name);
   }
 
   @override
@@ -477,6 +514,15 @@ class _ReferencedNamesComputer extends UnifyingAstVisitor2<void> {
     UnqualifiedNameAssignmentTarget node,
   ) {
     _addIfNotShadowed(node.name, hasImportPrefix: false);
+  }
+
+  @override
+  void visitUnqualifiedNameExpression(UnqualifiedNameExpression node) {
+    var name = node.name.lexeme;
+    if (localScope.contains(name) || importPrefixNames.contains(name)) {
+      return;
+    }
+    names.add(name);
   }
 
   void _addCompoundAssignmentOperator(Token operator) {

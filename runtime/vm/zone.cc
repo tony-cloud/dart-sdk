@@ -4,17 +4,6 @@
 
 #include "vm/zone.h"
 
-#if defined(DART_HOST_OS_ANDROID) || defined(DART_HOST_OS_LINUX)
-#include <sys/prctl.h>
-#if defined(HOST_ARCH_ARM64)
-#include <sys/auxv.h>
-#endif
-#elif defined(DART_HOST_OS_MACOS)
-#if __has_include(<os/security_config.h>)
-#include <os/security_config.h>
-#endif
-#endif
-
 #include "platform/assert.h"
 #include "platform/leak_sanitizer.h"
 #include "platform/utils.h"
@@ -24,12 +13,10 @@
 #include "vm/heap/heap.h"
 #include "vm/os.h"
 #include "vm/virtual_memory.h"
-#include "vm/zone_memory_tagging.h"
 
 namespace dart {
 
 RelaxedAtomic<intptr_t> Zone::total_size_ = {0};
-bool Zone::memory_tagging_enabled_ = false;
 
 // Zone segments represent chunks of memory: They have starting
 // address encoded in the this pointer and a size in bytes. They are
@@ -71,35 +58,6 @@ static intptr_t segment_cache_size = 0;
 void Zone::Init() {
   ASSERT(segment_cache_mutex == nullptr);
   segment_cache_mutex = new Mutex();
-
-#if defined(HOST_ARCH_ARM64) &&                                                \
-    (defined(DART_HOST_OS_ANDROID) || defined(DART_HOST_OS_LINUX))
-
-  memory_tagging_enabled_ = internal::TryEnableArm64MemoryTagging(
-      []() { return getauxval(AT_HWCAP2); },
-      [](int option, unsigned long flags) {
-        return prctl(option, flags, 0L, 0L, 0L);
-      });
-#endif
-
-#if defined(HOST_ARCH_ARM64) && defined(DART_HOST_OS_MACOS)
-#if __has_include(<os/security_config.h>)
-  if (__builtin_available(macOS 26, iOS 26, *)) {
-    memory_tagging_enabled_ =
-        (os_security_config_get() & OS_SECURITY_CONFIG_MTE) != 0;
-  } else {
-    memory_tagging_enabled_ = false;
-  }
-#else
-  memory_tagging_enabled_ = false;
-#endif
-#endif
-
-  if (FLAG_trace_zones) {
-    OS::PrintErr("Zone memory_tagging_enabled=%d use_initial_chunk=%d\n",
-                 static_cast<int>(memory_tagging_enabled()),
-                 static_cast<int>(use_initial_chunk()));
-  }
 }
 
 void Zone::Cleanup() {
@@ -117,33 +75,6 @@ void Zone::ClearCache() {
   }
 }
 
-#if defined(HOST_ARCH_ARM64) && defined(__GNUC__)
-__attribute__((target("+mte")))
-#endif
-static void Zap(void* address, size_t size, unsigned char value) {
-#ifdef DEBUG
-  ASAN_UNPOISON(address, size);
-  // If memory tagging is enabled, this will fault.
-  if (!Zone::memory_tagging_enabled()) {
-    memset(address, value, size);
-  }
-#endif
-
-#if defined(HOST_ARCH_ARM64) && defined(__GNUC__)
-  if (Zone::memory_tagging_enabled()) {
-    uint8_t* start = reinterpret_cast<uint8_t*>(address);
-    uint8_t* cursor = start;
-    uint8_t* end = start + size;
-    ASSERT(size > 0);
-    ASSERT(Utils::IsAligned(size, 32));
-    do {
-      __builtin_arm_stg(cursor);
-      cursor += 16;
-    } while (cursor < end);
-  }
-#endif
-}
-
 Zone::Segment* Zone::Segment::New(intptr_t size, Zone::Segment* next) {
   size = Utils::RoundUp(size, VirtualMemory::PageSize());
   VirtualMemory* memory = nullptr;
@@ -156,20 +87,19 @@ Zone::Segment* Zone::Segment::New(intptr_t size, Zone::Segment* next) {
     }
   }
   if (memory == nullptr) {
-    if (memory_tagging_enabled_) {
-      memory = VirtualMemory::AllocateMTE(size, "dart-zone");
-    } else {
-      bool executable = false;
-      memory = VirtualMemory::Allocate(size, executable, "dart-zone");
-    }
+    bool executable = false;
+    memory = VirtualMemory::Allocate(size, executable, "dart-zone");
     total_size_.fetch_add(size);
   }
   if (memory == nullptr) {
     OUT_OF_MEMORY();
   }
   Segment* result = reinterpret_cast<Segment*>(memory->start());
+#ifdef DEBUG
   // Zap the entire allocated segment (including the header).
-  Zap(reinterpret_cast<void*>(result), size, kZapUninitializedByte);
+  ASAN_UNPOISON(reinterpret_cast<void*>(result), size);
+  memset(reinterpret_cast<void*>(result), kZapUninitializedByte, size);
+#endif
   result->next_ = next;
   result->size_ = size;
   result->memory_ = memory;
@@ -186,8 +116,11 @@ void Zone::Segment::DeleteSegmentList(Segment* head) {
     intptr_t size = current->size();
     Segment* next = current->next();
     VirtualMemory* memory = current->memory();
+#ifdef DEBUG
     // Zap the entire current segment (including the header).
-    Zap(reinterpret_cast<void*>(current), current->size(), kZapDeletedByte);
+    ASAN_UNPOISON(reinterpret_cast<void*>(current), current->size());
+    memset(reinterpret_cast<void*>(current), kZapDeletedByte, current->size());
+#endif
     LSAN_UNREGISTER_ROOT_REGION(current, sizeof(*current));
 
     if (size == kSegmentSize) {
@@ -214,11 +147,10 @@ Zone::Zone()
       previous_(nullptr),
       handles_() {
   ASSERT(Utils::IsAligned(position_, kAlignment));
-  if (use_initial_chunk()) {
-    Zap(&buffer_, kInitialChunkSize, kZapUninitializedByte);
-  } else {
-    position_ = limit_ = 0;
-  }
+#ifdef DEBUG
+  // Zap the entire initial buffer.
+  memset(&buffer_, kZapUninitializedByte, kInitialChunkSize);
+#endif
 }
 
 Zone::~Zone() {
@@ -234,13 +166,12 @@ void Zone::Reset() {
   Segment::DeleteSegmentList(segments_);
   segments_ = nullptr;
 
-  if (use_initial_chunk()) {
-    Zap(&buffer_, kInitialChunkSize, kZapDeletedByte);
-    position_ = reinterpret_cast<uword>(&buffer_);
-    limit_ = position_ + kInitialChunkSize;
-  } else {
-    position_ = limit_ = 0;
-  }
+#ifdef DEBUG
+  ASAN_UNPOISON(&buffer_, kInitialChunkSize);
+  memset(&buffer_, kZapDeletedByte, kInitialChunkSize);
+#endif
+  position_ = reinterpret_cast<uword>(&buffer_);
+  limit_ = position_ + kInitialChunkSize;
   size_ = 0;
   small_segment_capacity_ = 0;
   previous_ = nullptr;

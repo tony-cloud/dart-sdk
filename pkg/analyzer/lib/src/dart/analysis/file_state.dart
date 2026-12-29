@@ -992,7 +992,7 @@ class FileState {
             hasDartCoreImport = true;
           }
         case LibraryDirectiveImpl():
-          libraryDirective = UnlinkedLibraryDirective(
+          libraryDirective ??= UnlinkedLibraryDirective(
             docImports: buildDocImports(directive),
             name: directive.name?.tokens.map((e) => e.lexeme).join(),
           );
@@ -1225,6 +1225,12 @@ class FileSystemState {
 
   final FeatureSetProvider featureSetProvider;
 
+  /// Overrides package and workspace language versions for non-SDK files.
+  ///
+  /// A file's `// @dart=` comment takes precedence over this value.
+  /// If `null`, the default version comes from the package, workspace, or SDK.
+  final Version? languageVersionOverride;
+
   /// Mapping from a URI to the corresponding [FileState].
   final Map<Uri, FileState> _uriToFile = {};
 
@@ -1292,6 +1298,7 @@ class FileSystemState {
     this._saltForElements,
     this.featureSetProvider,
     AnalysisOptionsMap analysisOptionsMap, {
+    this.languageVersionOverride,
     required this.fileContentStrategy,
     required this.unlinkedUnitStore,
     required this.prefetchFiles,
@@ -1387,6 +1394,43 @@ class FileSystemState {
 
   FileState? getExistingFromUri(Uri uri) {
     return _uriToFile[uri];
+  }
+
+  (FeatureSet, Version) getFeatureSetAndLanguageVersion(
+    String path,
+    Uri uri,
+    WorkspacePackageImpl? workspacePackage,
+    AnalysisOptionsImpl analysisOptions,
+  ) {
+    FeatureSet? featureSet;
+    var workspacePackageExperiments = workspacePackage?.enabledExperiments;
+    if (workspacePackageExperiments != null) {
+      featureSet = featureSetProvider.featureSetForExperiments(
+        workspacePackageExperiments,
+      );
+    }
+
+    var languageVersion = workspacePackage?.languageVersion;
+    if (!uri.isScheme('dart')) {
+      languageVersion = languageVersionOverride ?? languageVersion;
+    }
+
+    if (featureSet != null && languageVersion != null) {
+      return (featureSet, languageVersion);
+    }
+
+    var (packageFeatureSet, packageLanguageVersion) = featureSetProvider
+        .getFeatureSetAndLanguageVersion(
+          path,
+          uri,
+          contextFeatures: analysisOptions.contextFeatures,
+          nonPackageFeatureSet: analysisOptions.nonPackageFeatureSet,
+          nonPackageLanguageVersion: analysisOptions.nonPackageLanguageVersion,
+        );
+    featureSet ??= packageFeatureSet;
+    languageVersion ??= packageLanguageVersion;
+
+    return (featureSet, languageVersion);
   }
 
   /// Return the [FileState] for the given absolute [path]. The returned file
@@ -1547,45 +1591,6 @@ class FileSystemState {
   AnalysisOptionsImpl _getAnalysisOptions(File file) =>
       _analysisOptionsMap[file];
 
-  FeatureSet _getFeatureSet(
-    String path,
-    Uri uri,
-    WorkspacePackageImpl? workspacePackage,
-    AnalysisOptionsImpl analysisOptions,
-  ) {
-    var workspacePackageExperiments = workspacePackage?.enabledExperiments;
-    if (workspacePackageExperiments != null) {
-      return featureSetProvider.featureSetForExperiments(
-        workspacePackageExperiments,
-      );
-    }
-
-    return featureSetProvider.getFeatureSet(
-      path,
-      uri,
-      contextFeatures: analysisOptions.contextFeatures,
-      nonPackageFeatureSet: analysisOptions.nonPackageFeatureSet,
-    );
-  }
-
-  Version _getLanguageVersion(
-    String path,
-    Uri uri,
-    WorkspacePackageImpl? workspacePackage,
-    AnalysisOptionsImpl analysisOptions,
-  ) {
-    var workspaceLanguageVersion = workspacePackage?.languageVersion;
-    if (workspaceLanguageVersion != null) {
-      return workspaceLanguageVersion;
-    }
-
-    return featureSetProvider.getLanguageVersion(
-      path,
-      uri,
-      nonPackageLanguageVersion: analysisOptions.nonPackageLanguageVersion,
-    );
-  }
-
   FileState _newFile(
     File resource,
     String path,
@@ -1595,13 +1600,7 @@ class FileSystemState {
     FileSource uriSource = FileSource(resource, uri);
     WorkspacePackageImpl? workspacePackage = _workspace?.findPackageFor(path);
     AnalysisOptionsImpl analysisOptions = _getAnalysisOptions(resource);
-    FeatureSet featureSet = _getFeatureSet(
-      path,
-      uri,
-      workspacePackage,
-      analysisOptions,
-    );
-    Version packageLanguageVersion = _getLanguageVersion(
+    var (featureSet, packageLanguageVersion) = getFeatureSetAndLanguageVersion(
       path,
       uri,
       workspacePackage,
@@ -1869,13 +1868,32 @@ class LibraryFileKind extends LibraryOrAugmentationFileKind {
     return _apiSignature = builder.toByteList();
   }
 
+  /// The libraries imported by `@docImport`s of the files of this library.
+  ///
+  /// This includes doc imports of part files, even if they are not used
+  /// because the 'enhanced-parts' feature is not enabled.
+  Set<LibraryFileKind> get docImportedLibraries {
+    return {
+      for (var kind in fileKinds)
+        for (var import in kind.docLibraryImports)
+          if (import is LibraryImportWithFile) ?import.importedLibrary,
+    };
+  }
+
   /// The list of files that this library consists of:
   /// - the library file itself;
   /// - the part files, in the depth-first pre-order order.
+  ///
+  /// Each file is visited once, so cycles of parts, e.g. a part file that
+  /// includes itself, which can happen when [asLibrary] is used, terminate.
   List<FileKind> get fileKinds {
     var result = <FileKind>[];
+    var visited = <FileState>{};
 
     void visitParts(FileKind kind) {
+      if (!visited.add(kind.file)) {
+        return;
+      }
       result.add(kind);
       for (var directive in kind.partIncludes) {
         if (directive is PartIncludeWithFile) {
@@ -1893,7 +1911,7 @@ class LibraryFileKind extends LibraryOrAugmentationFileKind {
 
   /// The files extracted from [fileKinds].
   List<FileState> get files {
-    return fileKinds.map((kind) => kind.file).toSet().toList();
+    return fileKinds.map((kind) => kind.file).toList();
   }
 
   LibraryCycle? get internal_libraryCycle => _libraryCycle;

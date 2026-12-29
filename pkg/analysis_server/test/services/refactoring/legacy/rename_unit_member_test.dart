@@ -26,7 +26,7 @@ class RenameUnitMember_OutsideOfProjectTest extends RenameRefactoringTest {
 class A {}
 ''');
 
-    writeTestPackageConfig(
+    writeTestPackageConfig2(
       config: PackageConfigFileBuilder()
         ..add(name: 'aaa', rootFolder: getFolder('$workspaceRootPath/aaa')),
     );
@@ -80,6 +80,9 @@ void f(NewName a) {}
 
 @reflectiveTest
 class RenameUnitMemberTest extends RenameRefactoringTest {
+  @override
+  bool get addFlutterPackageDep => true;
+
   Future<void> test_checkFinalConditions_hasTopLevel_ClassElement() async {
     await indexTestUnit('''
 class Test {}
@@ -114,6 +117,24 @@ typedef NewName(); // existing
           "Library already declares type alias with name 'NewName'.",
       expectedContextSearch: 'NewName(); // existing',
     );
+  }
+
+  Future<void> test_checkFinalConditions_OK_prefixedImportInvocation() async {
+    await indexTestUnit('''
+import '' as importPrefix;
+
+String my^Function() => '';
+
+final class X {
+  void foo() {
+    importPrefix.myFunction();
+  }
+}
+''');
+    createRenameRefactoring();
+    refactoring.newName = 'foo';
+    var status = await refactoring.checkFinalConditions();
+    assertRefactoringStatusOK(status);
   }
 
   Future<void>
@@ -508,7 +529,6 @@ class NewName {
   }
 
   Future<void> test_createChange_ClassElement_flutterWidget() async {
-    writeTestPackageConfig(flutter: true);
     await indexTestUnit('''
 import 'package:flutter/material.dart';
 
@@ -550,7 +570,6 @@ class NewPageState extends State<NewPage> {
 
   Future<void>
   test_createChange_ClassElement_flutterWidget_privateBoth() async {
-    writeTestPackageConfig(flutter: true);
     await indexTestUnit('''
 import 'package:flutter/material.dart';
 
@@ -592,7 +611,6 @@ class _NewPageState extends State<_NewPage> {
 
   Future<void>
   test_createChange_ClassElement_flutterWidget_privateState() async {
-    writeTestPackageConfig(flutter: true);
     await indexTestUnit('''
 import 'package:flutter/material.dart';
 

@@ -29,6 +29,7 @@ import tempfile
 from xml.parsers.expat import ExpatError
 from native_ffi_test_support import (
     add_prepared_options, handle_prepared_options, prepared_compile_flags,
+    add_group_callback_options, group_callbacks_enabled,
     preparation_host, capture_original_inputs, defer_product, write_prepared_manifest)
 
 
@@ -202,7 +203,11 @@ def main():
     parser.add_argument('--check-fixtures', action='store_true',
                         help='Only check source consistency; requires no SDK build')
     add_prepared_options(parser)
+    add_group_callback_options(parser)
     args = parser.parse_args()
+    groups = group_callbacks_enabled(args, parser)
+    runtime_flags = ['--experimental-group-callbacks'] if groups else []
+    vm_flags = ['--experimental-shared-data'] if groups else []
     if handle_prepared_options(args, parser, 'full'):
         return
     root = Path(__file__).resolve().parents[1]
@@ -358,12 +363,12 @@ def main():
                           if args.bytecode_profile else [])
         common = [f'--packages={packages}', '-Ddart.vm.product=true',
                   f'--platform={platform_file}', *profile]
-        bytecode = [dart, root / 'pkg/dart2bytecode/bin/dart2bytecode.dart',
+        bytecode = [dart, *vm_flags, root / 'pkg/dart2bytecode/bin/dart2bytecode.dart',
                     *common, *profile_flags]
         base = work / 'base.sbr'
         run(*bytecode, '-o', base, source, log=work / 'compile-base.log')
         kernel = work / 'native.dill'
-        kernel_command = [dart, root / 'pkg/vm/bin/gen_kernel.dart', '--aot',
+        kernel_command = [dart, *vm_flags, root / 'pkg/vm/bin/gen_kernel.dart', '--aot',
                           '--no-tfa', *common, f'--shorebird-replacement-base={base}']
         run(*kernel_command, f'--native-assets={assets}', f'--output={kernel}', source)
         from_dill = work / 'native-from-dill.dill'
@@ -372,14 +377,14 @@ def main():
         for label, input_kernel in (('source', kernel), ('from-dill', from_dill)):
             snapshot = work / f'native-{label}.snapshot'
             if sys.platform == 'darwin':
-                run(gen_snapshot, '--snapshot-kind=app-aot-macho-dylib',
+                run(gen_snapshot, *vm_flags, '--snapshot-kind=app-aot-macho-dylib',
                     '--shorebird-full-replacement', f'--macho={snapshot}', input_kernel)
                 if args.macos_signing_identity:
                     sign_strict(snapshot)
                 else:
                     run('codesign', '--force', '--sign', '-', snapshot)
             else:
-                run(gen_snapshot, '--snapshot-kind=app-aot-elf',
+                run(gen_snapshot, *vm_flags, '--snapshot-kind=app-aot-elf',
                     '--shorebird-full-replacement', f'--elf={snapshot}', input_kernel)
             snapshots.append((label, snapshot))
         (plugin / 'removed.dart').unlink()
@@ -429,7 +434,7 @@ def main():
             for label, snapshot in snapshots:
                 marker = f'FULL_FFI_REJECT:{case["name"]}:{boundary}:fresh-B-recovery'
                 run(harness, snapshot, case['path'], native, '--reject', base,
-                    case['diagnostic'], boundary, case['name'], markers=(marker,),
+                    case['diagnostic'], boundary, case['name'], *runtime_flags, markers=(marker,),
                     log=work / f'{label}-reject-{case["name"]}.log')
                 if digest_artifact(native) != released_hash:
                     raise AssertionError('Released native binary changed during rejection checks')
@@ -453,20 +458,22 @@ def main():
                 markers = [f'FULL_FFI_PASS:{mode}:fresh-group-0',
                            f'FULL_FFI_PASS:{mode}:fresh-group-1']
                 if mode == 'update':
-                    markers.append('FULL_FFI_CALLBACKS:local-static-capture-aggregate-listener-group-gc-close-pages')
+                    markers.append('FULL_FFI_CALLBACKS:local-static-capture-aggregate-listener' +
+                                   ('-group' if groups else '') + '-gc-close-pages')
                     markers.append('FULL_FFI_CLEANUP:dead-metadata-roots-list-ports-keepalive-static-survivor')
                 run(harness, snapshot, payload, native, mode, envelopes,
-                    digest_artifact(base), digest_artifact(payload), markers=markers,
+                    digest_artifact(base), digest_artifact(payload), *runtime_flags, markers=markers,
                     log=work / f'{label}-{payload_name}.log')
                 if digest_artifact(native) != released_hash:
                     raise AssertionError('Released native plugin binary changed')
         if args.prepare_only:
             guards.close()
             write_prepared_manifest('full', work, prepared_originals, prepared_host,
-                                    deferred, args.macos_deployment_target)
+                                    deferred, args.macos_deployment_target, groups)
             return
         acceptance = {
             'profile': 'PRODUCT full replacement', 'host_abi': abi,
+            'group_callbacks': 'passed' if groups else 'not_exercised',
             'bytecode_profile_id': (bytecode_profile_id(args.bytecode_profile)
                                     if args.bytecode_profile else None),
             'released_native_sha256': released_hash,

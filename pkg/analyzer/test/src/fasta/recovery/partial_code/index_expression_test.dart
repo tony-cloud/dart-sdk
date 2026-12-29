@@ -38,12 +38,12 @@ CompilationUnit
             statements
               ExpressionStatement
                 expression2: DirectAssignment
-                  target: IndexAssignmentTarget
-                    receiver: SimpleIdentifier
-                      token: intList
+                  target: ReceiverIndexAssignmentTarget
+                    receiver: ParsedUnqualifiedName
+                      name: intList
                     leftBracket: [
-                    index: SimpleIdentifier
-                      token: <empty> <synthetic>
+                    index: ParsedUnqualifiedName
+                      name: <empty> <synthetic>
                     rightBracket: ]
                   operator: =
                   value: IntegerLiteral
@@ -86,12 +86,12 @@ CompilationUnit
             statements
               ExpressionStatement
                 expression2: DirectAssignment
-                  target: IndexAssignmentTarget
-                    receiver: SimpleIdentifier
-                      token: intList
+                  target: ReceiverIndexAssignmentTarget
+                    receiver: ParsedUnqualifiedName
+                      name: intList
                     leftBracket: [
-                    index: SimpleIdentifier
-                      token: <empty> <synthetic>
+                    index: ParsedUnqualifiedName
+                      name: <empty> <synthetic>
                     rightBracket: ]
                   operator: =
                   value: IntegerLiteral
@@ -134,12 +134,12 @@ CompilationUnit
             statements
               ExpressionStatement
                 expression2: DirectAssignment
-                  target: IndexAssignmentTarget
-                    receiver: SimpleIdentifier
-                      token: intList
+                  target: ReceiverIndexAssignmentTarget
+                    receiver: ParsedUnqualifiedName
+                      name: intList
                     leftBracket: [
-                    index: SimpleIdentifier
-                      token: x
+                    index: ParsedUnqualifiedName
+                      name: x
                     rightBracket: ]
                   operator: =
                   value: IntegerLiteral
@@ -182,12 +182,12 @@ CompilationUnit
             statements
               ExpressionStatement
                 expression2: DirectAssignment
-                  target: IndexAssignmentTarget
-                    receiver: SimpleIdentifier
-                      token: intList
+                  target: ReceiverIndexAssignmentTarget
+                    receiver: ParsedUnqualifiedName
+                      name: intList
                     leftBracket: [
-                    index: SimpleIdentifier
-                      token: x
+                    index: ParsedUnqualifiedName
+                      name: x
                     rightBracket: ]
                   operator: =
                   value: IntegerLiteral
@@ -230,12 +230,12 @@ CompilationUnit
             statements
               ExpressionStatement
                 expression2: DirectAssignment
-                  target: IndexAssignmentTarget
-                    receiver: SimpleIdentifier
-                      token: intList
+                  target: ReceiverIndexAssignmentTarget
+                    receiver: ParsedUnqualifiedName
+                      name: intList
                     leftBracket: [
-                    index: SimpleIdentifier
-                      token: x
+                    index: ParsedUnqualifiedName
+                      name: x
                     rightBracket: ]
                   operator: =
                   value: IntegerLiteral
@@ -281,12 +281,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -330,12 +330,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -378,12 +378,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -426,12 +426,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -473,12 +473,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -526,12 +526,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -570,12 +570,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -593,7 +593,9 @@ CompilationUnit
                     keyword: var
                     name: x
                   inKeyword: in
-                  iterable2: SimpleIdentifier
+                  iterable2: ParsedUnqualifiedName
+                    name: y
+                  iterable(v1): SimpleIdentifier
                     token: y
                 rightParenthesis: )
                 body: Block
@@ -628,12 +630,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -679,12 +681,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -731,12 +733,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -788,12 +790,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -845,12 +847,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -896,12 +898,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -943,12 +945,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -961,7 +963,9 @@ CompilationUnit
               SwitchStatement
                 switchKeyword: switch
                 leftParenthesis: (
-                expression2: SimpleIdentifier
+                expression2: ParsedUnqualifiedName
+                  name: x
+                expression(v1): SimpleIdentifier
                   token: x
                 rightParenthesis: )
                 leftBracket: {
@@ -995,12 +999,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -1048,12 +1052,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: x
+                  index: ParsedUnqualifiedName
+                    name: x
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -1097,13 +1101,13 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: FunctionExpressionInvocation
-                    function2: SimpleIdentifier
-                      token: assert
+                  index: CallInvocation
+                    receiver: ParsedUnqualifiedName
+                      name: assert
                     argumentList: ArgumentList
                       leftParenthesis: (
                       arguments2
@@ -1153,9 +1157,9 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
                   index: SetOrMapLiteral
                     leftBracket: {
@@ -1203,12 +1207,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: <empty> <synthetic>
+                  index: ParsedUnqualifiedName
+                    name: <empty> <synthetic>
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -1252,12 +1256,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: <empty> <synthetic>
+                  index: ParsedUnqualifiedName
+                    name: <empty> <synthetic>
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -1300,12 +1304,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: <empty> <synthetic>
+                  index: ParsedUnqualifiedName
+                    name: <empty> <synthetic>
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -1354,12 +1358,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: <empty> <synthetic>
+                  index: ParsedUnqualifiedName
+                    name: <empty> <synthetic>
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -1399,12 +1403,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: <empty> <synthetic>
+                  index: ParsedUnqualifiedName
+                    name: <empty> <synthetic>
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -1422,7 +1426,9 @@ CompilationUnit
                     keyword: var
                     name: x
                   inKeyword: in
-                  iterable2: SimpleIdentifier
+                  iterable2: ParsedUnqualifiedName
+                    name: y
+                  iterable(v1): SimpleIdentifier
                     token: y
                 rightParenthesis: )
                 body: Block
@@ -1458,12 +1464,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: <empty> <synthetic>
+                  index: ParsedUnqualifiedName
+                    name: <empty> <synthetic>
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -1511,12 +1517,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: l
+                  index: ParsedUnqualifiedName
+                    name: l
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -1527,7 +1533,9 @@ CompilationUnit
                   rightBracket: ] <synthetic>
                 semicolon: ; <synthetic>
               ExpressionStatement
-                expression2: SimpleIdentifier
+                expression2: ParsedUnqualifiedName
+                  name: <empty> <synthetic>
+                expression(v1): SimpleIdentifier
                   token: <empty> <synthetic>
                 semicolon: ; <synthetic>
               Block
@@ -1562,9 +1570,9 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
                   index: FunctionExpression
                     parameters: FormalParameterList
@@ -1618,9 +1626,9 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
                   index: FunctionExpression
                     parameters: FormalParameterList
@@ -1675,12 +1683,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: <empty> <synthetic>
+                  index: ParsedUnqualifiedName
+                    name: <empty> <synthetic>
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -1725,12 +1733,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: <empty> <synthetic>
+                  index: ParsedUnqualifiedName
+                    name: <empty> <synthetic>
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -1767,14 +1775,16 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
                   index: SwitchExpression
                     switchKeyword: switch
                     leftParenthesis: (
-                    expression2: SimpleIdentifier
+                    expression2: ParsedUnqualifiedName
+                      name: x
+                    expression(v1): SimpleIdentifier
                       token: x
                     rightParenthesis: )
                     leftBracket: {
@@ -1824,12 +1834,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: <empty> <synthetic>
+                  index: ParsedUnqualifiedName
+                    name: <empty> <synthetic>
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier
@@ -1878,12 +1888,12 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: IndexExpression2
-                  receiver: SimpleIdentifier
-                    token: intList
+                expression2: ReceiverIndexExpression
+                  receiver: ParsedUnqualifiedName
+                    name: intList
                   leftBracket: [
-                  index: SimpleIdentifier
-                    token: <empty> <synthetic>
+                  index: ParsedUnqualifiedName
+                    name: <empty> <synthetic>
                   rightBracket: ] <synthetic>
                 expression(v1): IndexExpression
                   target: SimpleIdentifier

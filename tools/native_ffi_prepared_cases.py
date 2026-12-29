@@ -52,18 +52,19 @@ def mutation_specs(work):
                    'path': str(work / 'admission-mutations/cleared-ffi-flag.sbr')}]
 
 
-def signed_runtime_paths(suite, work):
+def signed_runtime_paths(suite, work, groups=False):
     names = {
         'callouts': ['libfixture.dylib', 'body.snapshot', 'structural.snapshot',
                      'ordinary-assets.snapshot', 'full.snapshot', 'full-from-dill.snapshot'],
-        'callbacks': ['libcallback_fixture.dylib', 'baseline.snapshot', 'compiled_controls.snapshot',
-                      'async_group.snapshot', 'shared-baseline.snapshot', 'async_shared.snapshot'],
+        'callbacks': ['libcallback_fixture.dylib', 'baseline.snapshot', 'compiled_controls.snapshot']
+                     + (['async_group.snapshot', 'shared-baseline.snapshot',
+                         'async_shared.snapshot'] if groups else []),
         'full': ['libreleased_full_ffi.dylib', 'native-source.snapshot', 'native-from-dill.snapshot'],
     }[suite]
     return [work / 'strict-signing' / SUITES[suite], *(work / name for name in names)]
 
 
-def expected_cases(suite, work, symbols):
+def expected_cases(suite, work, symbols, groups=False):
     """Reconstruct all argv, statuses and oracles from trusted code and inputs."""
     work = Path(work)
     harness = work / 'strict-signing' / SUITES[suite]
@@ -95,14 +96,14 @@ def expected_cases(suite, work, symbols):
         def callback(name, snapshot, bytecode, uri, mode, required=(), forbidden=(), death=False):
             case(name, [work / snapshot, work / bytecode if bytecode else '-', library,
                         (work / uri).as_uri() if uri else '-', *proof, mode], required, forbidden, death)
-        for interpreted in (False, True):
+        for interpreted in ((False, True) if groups else ()):
             label = 'runtime' if interpreted else 'control'
             for route in range(4):
                 mode = f'async-{label}-{route}'
-                callback(mode, 'baseline.snapshot' if interpreted else 'async_group.snapshot',
+                callback(mode, 'shared-baseline.snapshot' if interpreted else 'async_group.snapshot',
                          'async_group.bytecode' if interpreted else None, 'async_group.dart', mode,
                          [f'NESTED_ROUTE_PASS:{route}', f'EMPTY_SOURCE_PASS:{route}'])
-        for interpreted in (False, True):
+        for interpreted in ((False, True) if groups else ()):
             label = 'runtime' if interpreted else 'control'
             required = ['PRODUCT listener/group deferred/Zone/VarArgs/pthread/copy/GC/transitions/lifecycle checks passed',
                         CALLBACK_RX, 'STATIC_FRAME_FALLBACK:0:-1911', 'STATIC_FRAME_FALLBACK:1:-1912',
@@ -110,7 +111,7 @@ def expected_cases(suite, work, symbols):
             if interpreted:
                 required += ['STATIC_FRAME_BYTECODE:' + name for name in
                              ['ordinaryTarget', 'ordinaryStoreTarget', 'get:ordinaryGetter', 'set:ordinarySetter']]
-            callback('async-' + label, 'baseline.snapshot' if interpreted else 'async_group.snapshot',
+            callback('async-' + label, 'shared-baseline.snapshot' if interpreted else 'async_group.snapshot',
                      'async_group.bytecode' if interpreted else None, 'async_group.dart', 'async-' + label, required)
             callback('async-shared-' + label, 'shared-baseline.snapshot' if interpreted else 'async_shared.snapshot',
                      'async_shared.bytecode' if interpreted else None, 'async_shared.dart', 'async-shared-' + label,
@@ -126,8 +127,12 @@ def expected_cases(suite, work, symbols):
                  [MISSING_SCOPE_FATAL], ['FORBIDDEN_HANDLE_TARGET_WITHOUT_SCOPE'], True)
         callback('handle-result-unwind', 'baseline.snapshot', 'handle_unwind.bytecode', 'handle_unwind.dart', 'handle-result-kill',
                  ['NATIVE_HANDLE_RESULT_UNWIND_EPILOGUE', 'API_UNWIND_OBSERVED'], ['FORBIDDEN_OUTER_DART_AFTER_KILL'])
-        callback('compiled-controls', 'compiled_controls.snapshot', None, None, 'control',
-                 ['Compiled static/capture/Handle/aggregate/listener/group-bound callback controls passed', CALLBACK_RX])
+        callback('listener', 'baseline.snapshot', 'listener.bytecode', 'listener.dart', 'listener',
+                 ['PRODUCT interpreted listener delivery and close passed', CALLBACK_RX])
+        callback('compiled-controls', 'compiled_controls.snapshot', None, None,
+                 'control-group' if groups else 'control',
+                 ['Compiled static/capture/Handle/aggregate/listener' +
+                  ('/group-bound' if groups else '') + ' callback controls passed', CALLBACK_RX])
         for mode, marker in [('kill', 'NATIVE_CALLBACK_EPILOGUE:-19001'), ('handle-kill', 'NATIVE_HANDLE_CALLBACK_EPILOGUE')]:
             callback(mode, 'baseline.snapshot', 'kill.bytecode', 'kill.dart', mode,
                      [marker, 'API_UNWIND_OBSERVED'], ['FORBIDDEN_OUTER_DART_AFTER_KILL'])
@@ -148,11 +153,15 @@ def expected_cases(suite, work, symbols):
             for label, snapshot in snapshots:
                 required = [f'FULL_FFI_PASS:{mode}:fresh-group-0', f'FULL_FFI_PASS:{mode}:fresh-group-1']
                 if mode == 'update':
-                    required += ['FULL_FFI_CALLBACKS:local-static-capture-aggregate-listener-group-gc-close-pages',
+                    required += ['FULL_FFI_CALLBACKS:local-static-capture-aggregate-listener' +
+                                 ('-group' if groups else '') + '-gc-close-pages',
                                  'FULL_FFI_CLEANUP:dead-metadata-roots-list-ports-keepalive-static-survivor']
                 digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
                 case(label + '-' + name, [snapshot, payload, library, mode, work / ('envelopes-' + name),
                                          digest(work / 'base.sbr'), digest(payload)], required)
     else:
         raise ValueError('Unknown prepared suite')
+    if suite == 'full' and groups:
+        for entry in cases:
+            entry['argv'].append('--experimental-group-callbacks')
     return cases

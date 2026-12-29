@@ -94,7 +94,18 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: PrefixedIdentifier
+                expression2: ReceiverPropertyExtraction
+                  receiver: StaticQualifier
+                    name: A
+                    element: <testLibrary>::@enum::A
+                  operator: .
+                  name: v2
+                  resolution: GetterInvocationResolution
+                    element: <testLibrary>::@enum::A::@getter::v2
+                    invokeType: A Function()
+                    type: A
+                  staticType: A
+                expression(v1): PrefixedIdentifier
                   prefix: SimpleIdentifier
                     token: A
                     element: <testLibrary>::@enum::A
@@ -212,7 +223,18 @@ CompilationUnit
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: PrefixedIdentifier
+                expression2: ReceiverPropertyExtraction
+                  receiver: StaticQualifier
+                    name: A
+                    element: <testLibrary>::@enum::A
+                  operator: .
+                  name: values
+                  resolution: GetterInvocationResolution
+                    element: <testLibrary>::@enum::A::@getter::values
+                    invokeType: List<A> Function()
+                    type: List<A>
+                  staticType: List<A>
+                expression(v1): PrefixedIdentifier
                   prefix: SimpleIdentifier
                     token: A
                     element: <testLibrary>::@enum::A
@@ -1217,6 +1239,14 @@ EnumDeclaration
           argumentList: ArgumentList
             leftParenthesis: (
             arguments2
+              UnqualifiedNameExpression
+                name: foo
+                resolution: ExecutableTearOffResolution
+                  element: <testLibrary>::@function::foo
+                  type: int Function(String)
+                correspondingParameter: <testLibrary>::@enum::A::@constructor::new::@formalParameter::a
+                staticType: int Function(String)
+            arguments(v1)
               SimpleIdentifier
                 token: foo
                 correspondingParameter: <testLibrary>::@enum::A::@constructor::new::@formalParameter::a
@@ -1398,6 +1428,13 @@ PrimaryConstructorDeclaration
         metadata
           Annotation
             atSign: @
+            expression: UnqualifiedNameExpression
+              name: foo
+              resolution: GetterInvocationResolution
+                element: <testLibrary>::@enum::A::@getter::foo
+                invokeType: int Function()
+                type: int
+              staticType: int
             name: SimpleIdentifier
               token: foo
               element: <testLibrary>::@enum::A::@getter::foo
@@ -1787,6 +1824,13 @@ PrimaryConstructorDeclaration
         metadata
           Annotation
             atSign: @
+            expression: UnqualifiedNameExpression
+              name: foo
+              resolution: GetterInvocationResolution
+                element: <testLibrary>::@getter::foo
+                invokeType: int Function()
+                type: int
+              staticType: int
             name: SimpleIdentifier
               token: foo
               element: <testLibrary>::@getter::foo
@@ -1805,6 +1849,13 @@ PrimaryConstructorDeclaration
           metadata
             Annotation
               atSign: @
+              expression: UnqualifiedNameExpression
+                name: foo
+                resolution: GetterInvocationResolution
+                  element: <testLibrary>::@enum::A::@getter::foo
+                  invokeType: int Function()
+                  type: int
+                staticType: int
               name: SimpleIdentifier
                 token: foo
                 element: <testLibrary>::@enum::A::@getter::foo
@@ -1817,7 +1868,14 @@ PrimaryConstructorDeclaration
           name: x
           defaultClause: FormalParameterDefaultClause
             separator: =
-            value2: SimpleIdentifier
+            value2: UnqualifiedNameExpression
+              name: foo
+              resolution: GetterInvocationResolution
+                element: <testLibrary>::@enum::A::@getter::foo
+                invokeType: int Function()
+                type: int
+              staticType: int
+            value(v1): SimpleIdentifier
               token: foo
               element: <testLibrary>::@enum::A::@getter::foo
               staticType: int
@@ -2040,7 +2098,13 @@ EnumDeclaration
           AssertInitializer
             assertKeyword: assert
             leftParenthesis: (
-            condition2: SimpleIdentifier
+            condition2: UnqualifiedNameExpression
+              name: x
+              resolution: VariableReadResolution
+                element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::x
+                type: bool
+              staticType: bool
+            condition(v1): SimpleIdentifier
               token: x
               element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::x
               staticType: bool
@@ -2050,7 +2114,13 @@ EnumDeclaration
             leftBracket: {
             statements
               ExpressionStatement
-                expression2: SimpleIdentifier
+                expression2: UnqualifiedNameExpression
+                  name: y
+                  resolution: VariableReadResolution
+                    element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::y
+                    type: bool
+                  staticType: bool
+                expression(v1): SimpleIdentifier
                   token: y
                   element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::y
                   staticType: bool
@@ -2065,9 +2135,11 @@ EnumDeclaration
             leftParenthesis: (
             condition2: LogicalNot
               operator: !
-              operand: SimpleIdentifier
-                token: x
-                element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::x
+              operand: UnqualifiedNameExpression
+                name: x
+                resolution: VariableReadResolution
+                  element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::x
+                  type: bool
                 staticType: bool
               staticType: bool
             condition(v1): PrefixExpression
@@ -2086,9 +2158,11 @@ EnumDeclaration
               ExpressionStatement
                 expression2: LogicalNot
                   operator: !
-                  operand: SimpleIdentifier
-                    token: y
-                    element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::y
+                  operand: UnqualifiedNameExpression
+                    name: y
+                    resolution: VariableReadResolution
+                      element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::y
+                      type: bool
                     staticType: bool
                   staticType: bool
                 expression(v1): PrefixExpression
@@ -2121,6 +2195,13 @@ PrimaryConstructorBody
   metadata
     Annotation
       atSign: @
+      expression: UnqualifiedNameExpression
+        name: deprecated
+        resolution: GetterInvocationResolution
+          element: dart:core::@getter::deprecated
+          invokeType: Deprecated Function()
+          type: Deprecated
+        staticType: Deprecated
       name: SimpleIdentifier
         token: deprecated
         element: dart:core::@getter::deprecated
@@ -2149,6 +2230,13 @@ PrimaryConstructorBody
   metadata
     Annotation
       atSign: @
+      expression: UnqualifiedNameExpression
+        name: deprecated
+        resolution: GetterInvocationResolution
+          element: dart:core::@getter::deprecated
+          invokeType: Deprecated Function()
+          type: Deprecated
+        staticType: Deprecated
       name: SimpleIdentifier
         token: deprecated
         element: dart:core::@getter::deprecated
@@ -2185,7 +2273,12 @@ PrimaryConstructorBody
     AssertInitializer
       assertKeyword: assert
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: UnqualifiedNameExpression
+        name: x
+        resolution: InvalidNamedReadResolution
+          recoveryElement: <null>
+        staticType: InvalidType
+      condition(v1): SimpleIdentifier
         token: x
         element: <null>
         staticType: InvalidType
@@ -2195,7 +2288,12 @@ PrimaryConstructorBody
       leftBracket: {
       statements
         ExpressionStatement
-          expression2: SimpleIdentifier
+          expression2: UnqualifiedNameExpression
+            name: y
+            resolution: InvalidNamedReadResolution
+              recoveryElement: <null>
+            staticType: InvalidType
+          expression(v1): SimpleIdentifier
             token: y
             element: <null>
             staticType: InvalidType
@@ -2221,7 +2319,13 @@ PrimaryConstructorBody
     AssertInitializer
       assertKeyword: assert
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: UnqualifiedNameExpression
+        name: x
+        resolution: VariableReadResolution
+          element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::x
+          type: bool
+        staticType: bool
+      condition(v1): SimpleIdentifier
         token: x
         element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::x
         staticType: bool
@@ -2248,7 +2352,13 @@ PrimaryConstructorBody
     AssertInitializer
       assertKeyword: assert
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: UnqualifiedNameExpression
+        name: a
+        resolution: VariableReadResolution
+          element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::a
+          type: bool
+        staticType: bool
+      condition(v1): SimpleIdentifier
         token: a
         element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::a
         staticType: bool
@@ -2276,7 +2386,13 @@ PrimaryConstructorBody
     AssertInitializer
       assertKeyword: assert
       leftParenthesis: (
-      condition2: SimpleIdentifier
+      condition2: UnqualifiedNameExpression
+        name: x
+        resolution: VariableReadResolution
+          element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::x
+          type: bool
+        staticType: bool
+      condition(v1): SimpleIdentifier
         token: x
         element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::x
         staticType: bool
@@ -2303,7 +2419,13 @@ FieldDeclaration
       VariableDeclaration
         name: bar
         equals: =
-        initializer2: SimpleIdentifier
+        initializer2: UnqualifiedNameExpression
+          name: foo
+          resolution: VariableReadResolution
+            element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::foo
+            type: int
+          staticType: int
+        initializer(v1): SimpleIdentifier
           token: foo
           element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::foo
           staticType: int
@@ -2330,7 +2452,13 @@ FieldDeclaration
       VariableDeclaration
         name: bar
         equals: =
-        initializer2: SimpleIdentifier
+        initializer2: UnqualifiedNameExpression
+          name: foo
+          resolution: VariableReadResolution
+            element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::foo
+            type: int
+          staticType: int
+        initializer(v1): SimpleIdentifier
           token: foo
           element: <testLibrary>::@enum::A::@constructor::new::@formalParameter::foo
           staticType: int
@@ -2364,7 +2492,12 @@ FieldDeclaration
       VariableDeclaration
         name: bar
         equals: =
-        initializer2: SimpleIdentifier
+        initializer2: UnqualifiedNameExpression
+          name: foo
+          resolution: InvalidNamedReadResolution
+            recoveryElement: <null>
+          staticType: InvalidType
+        initializer(v1): SimpleIdentifier
           token: foo
           element: <null>
           staticType: InvalidType
@@ -2394,7 +2527,12 @@ FieldDeclaration
       VariableDeclaration
         name: bar
         equals: =
-        initializer2: SimpleIdentifier
+        initializer2: UnqualifiedNameExpression
+          name: foo
+          resolution: InvalidNamedReadResolution
+            recoveryElement: <null>
+          staticType: InvalidType
+        initializer(v1): SimpleIdentifier
           token: foo
           element: <null>
           staticType: InvalidType
@@ -2461,10 +2599,29 @@ void f() {
 }
 ''');
 
-    var node = result.findNode.singlePropertyAccess;
+    var node = result.findNode.receiverPropertyExtraction('.index');
     assertResolvedNodeText(node, r'''
-PropertyAccess
-  target2: PrefixedIdentifier
+ReceiverPropertyExtraction
+  receiver: ReceiverPropertyExtraction
+    receiver: StaticQualifier
+      name: E
+      element: <testLibrary>::@enum::E
+    operator: .
+    name: _
+    resolution: GetterInvocationResolution
+      element: <testLibrary>::@enum::E::@getter::_
+      invokeType: E Function()
+      type: E
+    staticType: E
+  operator: .
+  name: index
+  resolution: GetterInvocationResolution
+    element: dart:core::@class::Enum::@getter::index
+    invokeType: int Function()
+    type: int
+  staticType: int
+V1: PropertyAccess
+  target: PrefixedIdentifier
     prefix: SimpleIdentifier
       token: E
       element: <testLibrary>::@enum::E

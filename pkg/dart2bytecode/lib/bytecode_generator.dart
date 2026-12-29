@@ -465,11 +465,11 @@ class BytecodeGenerator extends RecursiveVisitor {
     if (nodes.isEmpty) {
       return const Annotations(null, false);
     }
-    List<Constant> constants = nodes.map(_getConstant).toList();
+    ConstantList constants = ConstantList.mapped(nodes, _getConstant);
     bool hasPragma = constants.any(_isPragma);
     if (!options.emitAnnotations) {
       if (hasPragma) {
-        constants = constants.where(_isPragma).toList();
+        constants = new ConstantList.from(constants.where(_isPragma).toList());
       } else {
         return const Annotations(null, false);
       }
@@ -503,7 +503,10 @@ class BytecodeGenerator extends RecursiveVisitor {
       return const Annotations(null, false);
     }
 
-    List<Constant> functionConstants = annotations.map(_getConstant).toList();
+    ConstantList functionConstants = ConstantList.mapped(
+      annotations,
+      _getConstant,
+    );
     bool hasPragma = functionConstants.any(_isPragma);
     if (!options.emitAnnotations && !hasPragma) {
       return const Annotations(null, false);
@@ -516,9 +519,10 @@ class BytecodeGenerator extends RecursiveVisitor {
     bytecodeComponent.annotations.add(functionDecl);
 
     for (final parameterNodes in parameterNodeLists) {
-      List<Constant> parameterConstants = parameterNodes
-          .map(_getConstant)
-          .toList();
+      ConstantList parameterConstants = ConstantList.mapped(
+        parameterNodes,
+        _getConstant,
+      );
       final parameterObject = objectTable.getHandle(
         new ListConstant(const DynamicType(), parameterConstants),
       )!;
@@ -2208,7 +2212,18 @@ class BytecodeGenerator extends RecursiveVisitor {
         }
       }
 
-      asm.emitFrame(locals.frameSize - locals.numParameters);
+      // Frame(rD) initializes the frame slots which are not initialized yet,
+      // so rD is the frame size minus the number of slots already covered by
+      // the entry opcode. EntryOptional copies `numParameters` parameters,
+      // but EntrySuspendable covers one more slot: it nulls the reserved
+      // SuspendState local FP[kKBCSuspendStateSlotFromFp] and then copies the
+      // parameters into locals 1..numParameters. `numParameters` doesn't
+      // account for that reserved slot, so it is subtracted separately.
+      asm.emitFrame(
+        locals.frameSize -
+            locals.numParameters -
+            (locals.isSuspendableFunction ? 1 : 0),
+      );
     } else {
       asm.emitEntry(locals.frameSize);
     }
@@ -3206,7 +3221,9 @@ class BytecodeGenerator extends RecursiveVisitor {
 
     if (node.expressions.isEmpty) {
       asm.emitPushConstant(
-        cp.addObjectRef(new ListConstant(const DynamicType(), const [])),
+        cp.addObjectRef(
+          new ListConstant(const DynamicType(), ConstantList.empty),
+        ),
       );
     } else {
       asm.emitDup();
@@ -3260,7 +3277,9 @@ class BytecodeGenerator extends RecursiveVisitor {
 
     if (node.entries.isEmpty) {
       asm.emitPushConstant(
-        cp.addObjectRef(new ListConstant(const DynamicType(), const [])),
+        cp.addObjectRef(
+          new ListConstant(const DynamicType(), ConstantList.empty),
+        ),
       );
     } else {
       _genTypeArguments([const DynamicType()]);

@@ -32,9 +32,6 @@
 #include "bin/uri.h"
 #include "bin/utils.h"
 #include "bin/vmservice_impl.h"
-#if defined(DART_HOST_OS_WINDOWS)
-#include "bin/utils_win.h"
-#endif
 #include "include/bin/dart_io_api.h"
 #include "include/bin/native_assets_api.h"
 #include "include/dart_api.h"
@@ -324,15 +321,7 @@ static void WriteDepsFile() {
 static void DeleteTempDirOnShutdown() {
   if (Options::delete_temp_dir_on_shutdown() != nullptr) {
     const char* temp_dir = Options::delete_temp_dir_on_shutdown();
-    if (!dart::bin::Directory::Delete(nullptr, temp_dir,
-                                      /* recursive= */ true)) {
-#if defined(DART_HOST_OS_WINDOWS)
-      auto temp_dir_w = Utf8ToWideChar(temp_dir);
-      if (temp_dir_w != nullptr) {
-        DeleteTempDirDetached(temp_dir_w.get());
-      }
-#endif
-    }
+    dart::bin::Directory::Delete(nullptr, temp_dir, /* recursive= */ true);
   }
 }
 
@@ -1287,6 +1276,9 @@ void RunMainIsolate(const char* script_name,
   }
 #endif
   flags.snapshot_is_dontneed_safe = dontneed_safe;
+  if (!Options::load_module_snapshots().is_empty()) {
+    flags.modular_aot_mode = true;
+  }
 
   Dart_Isolate isolate = CreateIsolateGroupAndSetupHelper(
       /* is_main_isolate */ true, script_name, asset_resolution_base, "main",
@@ -1606,6 +1598,9 @@ void main(int argc, char** argv) {
 #if defined(DART_PRECOMPILED_RUNTIME)
   vm_options.AddArgument("--precompilation");
 #endif
+  if (!Options::load_module_snapshots().is_empty()) {
+    vm_options.AddArgument("--modular_aot");
+  }
   if (Options::gen_snapshot_kind() == kAppJIT) {
     // App-jit snapshot can be deployed to another machine,
     // so generated code should not depend on the CPU features
@@ -1614,6 +1609,14 @@ void main(int argc, char** argv) {
 #if !defined(TARGET_ARCH_IA32)
     vm_options.AddArgument("--link_natives_lazily");
 #endif
+  }
+
+  // --delete_temp_dir_on_shutdown would otherwise point into argv, whose
+  // strings main() frees before returning. Own a copy instead, kept for the
+  // lifetime of the process.
+  if (Options::delete_temp_dir_on_shutdown() != nullptr) {
+    Options::set_delete_temp_dir_on_shutdown(
+        Utils::StrDup(Options::delete_temp_dir_on_shutdown()));
   }
 
   // If we need to write an app-jit snapshot, a depfile, or delete a temp dir,
@@ -1748,6 +1751,8 @@ void main(int argc, char** argv) {
   free(app_script_uri);
   asset_resolution_base.reset();
 
+  DeleteTempDirOnShutdown();
+
   // Free copied argument strings if converted.
   if (argv_converted) {
     for (int i = 0; i < argc; i++) {
@@ -1758,7 +1763,6 @@ void main(int argc, char** argv) {
   // Free environment if any.
   Options::Cleanup();
 
-  DeleteTempDirOnShutdown();
   Platform::Exit(global_exit_code);
 }
 

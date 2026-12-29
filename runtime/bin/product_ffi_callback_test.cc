@@ -865,7 +865,9 @@ int main(int argc,char**argv) {
   const bool shared_control=std::strcmp(argv[8],"async-shared-control")==0;
   const bool shared_mode=shared_runtime||shared_control;
   char* error = nullptr;
-  if (shared_mode) {
+  const bool group_control = std::strcmp(argv[8], "control-group") == 0;
+  const bool listener = std::strcmp(argv[8], "listener") == 0;
+  if (group_control || std::strncmp(argv[8], "async-", 6) == 0) {
     // DartEngine_Init installs its own flags. Use the normal embedder setup
     // here so both required flags are provided in the single allowed call.
     Expect(dart::embedder::InitOnce(&error), error ? error : "embedder init failed");
@@ -891,13 +893,13 @@ int main(int argc,char**argv) {
   const bool async_control=std::strncmp(argv[8],"async-control",13)==0;
   const bool async_mode=async_runtime||async_control;
   const int route_only=std::strlen(argv[8])>13 ? std::atoi(argv[8]+14) : -1;
-  const bool control=std::strcmp(argv[8],"control")==0;
+  const bool control=group_control||std::strcmp(argv[8],"control")==0;
   const bool aggregate=std::strcmp(argv[8],"aggregate")==0;
   const bool missing_scope=std::strcmp(argv[8],"missing-scope")==0;
   const bool handle_result_kill=std::strcmp(argv[8],"handle-result-kill")==0;
   const bool kill=std::strcmp(argv[8],"kill")==0;
   const bool handle_kill=std::strcmp(argv[8],"handle-kill")==0;
-  Expect(shared_mode||async_mode||control||aggregate||missing_scope||handle_result_kill||kill||handle_kill||std::strcmp(argv[8],"runtime")==0,"unknown test mode");
+  Expect(shared_mode||async_mode||control||listener||aggregate||missing_scope||handle_result_kill||kill||handle_kill||std::strcmp(argv[8],"runtime")==0,"unknown test mode");
   const auto before=Mappings();
   InitializeCodeProof(std::strtoull(argv[5],nullptr,10),std::strtoull(argv[6],nullptr,10),std::strtoull(argv[7],nullptr,10));
   std::vector<uint8_t> bytes;
@@ -937,14 +939,26 @@ int main(int argc,char**argv) {
     AsyncEnvironment owner{isolate,dart::Thread::Current()->isolate_group(),root,{}};
     RunAsyncGroups(snapshot,owner,bytes,argv[4],argv[3],fixture,async_runtime,route_only);
     root=async_final_library;
-  } else if(control) {
-    Dart_Handle path=Dart_NewStringFromCString(argv[3]);
-    auto pointers=Addresses(Invoke(library,"prepare",1,&path));
-    Expect(pointers.size()==6,"compiled control shape coverage incomplete");
-    for(auto p:pointers) Inspect(p,false);
-    Invoke(library,"run");Check(Dart_HandleMessage());Invoke(library,"finish");
-    Dead({pointers[1],pointers[2],pointers[3],pointers[4],pointers[5]});
-    std::cout<<"Compiled static/capture/Handle/aggregate/listener/group-bound callback controls passed"<<std::endl;
+  } else if (listener) {
+    Dart_Handle path = Dart_NewStringFromCString(argv[3]);
+    auto pointer = static_cast<uintptr_t>(Integer(Invoke(library, "prepare", 1, &path)));
+    Inspect(pointer, true, false, nullptr, 0, 0, 2);
+    Check(Dart_HandleMessage());
+    Invoke(library, "finish");
+    Dead({pointer});
+    std::cout << "PRODUCT interpreted listener delivery and close passed" << std::endl;
+  } else if (control) {
+    Dart_Handle args[] = {Dart_NewStringFromCString(argv[3]), Dart_NewBoolean(group_control)};
+    auto pointers = Addresses(Invoke(library, "prepare", 2, args));
+    Expect(pointers.size() == (group_control ? 6u : 5u), "compiled control shape coverage incomplete");
+    for (auto p : pointers) Inspect(p, false);
+    Invoke(library, "run");
+    Check(Dart_HandleMessage());
+    Invoke(library, "finish");
+    Dead(std::vector<uintptr_t>(pointers.begin() + 1, pointers.end()));
+    std::cout << "Compiled static/capture/Handle/aggregate/listener"
+              << (group_control ? "/group-bound" : "")
+              << " callback controls passed" << std::endl;
   } else if(aggregate||missing_scope) {
     AggregateChecks(library,root,argv[4],fixture,argv[3],missing_scope);
   } else if(handle_result_kill) {

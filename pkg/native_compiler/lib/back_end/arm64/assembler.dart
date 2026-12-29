@@ -136,6 +136,23 @@ const Set<Register> allRegisters = {
   ZR,
 };
 
+/// Argument registers according to C ABI.
+const List<Register> abiArgumentRegisters = [R0, R1, R2, R3, R4, R5, R6, R7];
+
+/// Registers preserved by a call according to C ABI.
+const List<Register> abiPreservedRegisters = [
+  R19,
+  R20,
+  R21,
+  R22,
+  R23,
+  R24,
+  R25,
+  R26,
+  R27,
+  R28,
+];
+
 const Set<Register> reservedRegisters = {
   stackPointerReg,
   tempReg,
@@ -786,7 +803,25 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
 
   @override
   void callLeafRuntime(LeafRuntimeEntry entry) {
-    unimplemented("callLeafRuntime $entry");
+    final savedSP = abiPreservedRegisters.first;
+    mov(savedSP, SP);
+    mov(SP, stackPointerReg);
+
+    ldr(
+      LR,
+      address(
+        threadReg,
+        vmOffsets.Thread_leaf_runtime_entry_offset(entry, wordSize),
+      ),
+    );
+    str(LR, address(threadReg, vmOffsets.Thread_vm_tag_offset));
+
+    blr(LR);
+
+    loadImmediate(LR, vmOffsets.VMTag_kDartTagId);
+    str(LR, address(threadReg, vmOffsets.Thread_vm_tag_offset));
+
+    mov(SP, savedSP);
   }
 
   @override
@@ -817,11 +852,32 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
     loadConstant(R0, ConstantValue.fromString(message));
     push(R0);
     callRuntime(RuntimeEntry.FatalError, 1);
+    breakpoint();
   }
 
   @override
   void breakpoint() {
     brk(0);
+  }
+
+  @override
+  void smiTag(Register rd, [Register? rn]) {
+    lsl(rd, rn ?? rd, smiShift);
+  }
+
+  @override
+  void smiUntag(Register rd, [Register? rn]) {
+    asr(rd, rn ?? rd, smiShift);
+  }
+
+  @override
+  void branchIfSmi(Register object, Label target) {
+    tbz(object, smiBit, target);
+  }
+
+  @override
+  void branchIfNotSmi(Register object, Label target) {
+    tbnz(object, smiBit, target);
   }
 
   /// Generate code for inline object allocation.
@@ -948,7 +1004,24 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
     addImmediate(resultReg, resultReg, heapObjectTag);
   }
 
-  void loadClassId(Register result, Register object) {
+  @override
+  void loadClassId(
+    Register result,
+    Register object, {
+    required bool canBeSmi,
+    bool asTagged = false,
+    Register scratch = temp2Reg,
+  }) {
+    final done = Label();
+    if (canBeSmi) {
+      if (result == object) {
+        // Use another register to avoid clobbering [object].
+        mov(scratch, object);
+        object = scratch;
+      }
+      loadImmediate(result, ClassId.SmiCid.index << (asTagged ? smiShift : 0));
+      branchIfSmi(object, done);
+    }
     ldr(result, fieldAddress(object, vmOffsets.Object_tags_offset));
     ubfx(
       result,
@@ -956,6 +1029,91 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
       vmOffsets.UntaggedObject_kClassIdTagPos,
       vmOffsets.UntaggedObject_kClassIdTagSize,
     );
+    if (asTagged) {
+      smiTag(result);
+    }
+    bind(done);
+  }
+
+  @override
+  void loadIsolateGroup(Register rd) {
+    ldr(rd, address(threadReg, vmOffsets.Thread_isolate_group_offset));
+  }
+
+  @override
+  void loadClassById(Register result, Register classId) {
+    assert(result != classId);
+    loadIsolateGroup(result);
+    ldr(
+      result,
+      address(result, vmOffsets.IsolateGroup_cached_class_table_table_offset),
+    );
+    ldr(result, RegExtRegAddress(result, classId, Extend.UXTX, scaled: true));
+  }
+
+  /// Load array element from `[base + index*elemSize + offset]`.
+  @override
+  void loadIndexed(
+    Register result,
+    Register base,
+    Register index,
+    int offset, [
+    OperandSize elemSize = .s64,
+  ]) {
+    if (offset == 0) {
+      ldr(result, RegExtRegAddress(base, index, .UXTX, scaled: true), elemSize);
+    } else {
+      add(
+        result,
+        base,
+        ShiftedRegOperand(index, .LSL, elemSize.log2sizeInBytes),
+      );
+      ldr(result, address(result, offset), elemSize);
+    }
+  }
+
+  void loadAcquire(
+    Register result,
+    Register base,
+    int offset, [
+    OperandSize sz = OperandSize.s64,
+    Register scratch = temp2Reg,
+  ]) {
+    if (offset != 0) {
+      addImmediate(scratch, base, offset, .s64, scratch);
+      ldar(result, scratch, sz);
+    } else {
+      ldar(result, base, sz);
+    }
+  }
+
+  @override
+  void combineHashes(Register hash, Register other) {
+    // hash += other
+    add(hash, hash, other, .u32);
+    // hash += hash << 10
+    add(hash, hash, ShiftedRegOperand(hash, Shift.LSL, 10), .u32);
+    // hash ^= hash >> 6
+    eor(hash, hash, ShiftedRegOperand(hash, Shift.LSR, 6), .u32);
+  }
+
+  @override
+  void finalizeHash(int bitSize, Register hash) {
+    assert(bitSize > 0 && bitSize <= 32);
+    // hash += hash << 3;
+    add(hash, hash, ShiftedRegOperand(hash, Shift.LSL, 3), .u32);
+    // hash ^= hash >> 11;
+    eor(hash, hash, ShiftedRegOperand(hash, Shift.LSR, 11), .u32);
+    // hash += hash << 15;
+    if (bitSize < 32) {
+      add(hash, hash, ShiftedRegOperand(hash, Shift.LSL, 15), .u32);
+      // Size to fit.
+      ands(hash, hash, Immediate((1 << bitSize) - 1), .u32);
+    } else {
+      adds(hash, hash, ShiftedRegOperand(hash, Shift.LSL, 15), .u32);
+    }
+    // return (hash == 0) ? 1 : hash;
+    cinc(hash, hash, .zero);
   }
 
   // [rd] and [rn] can be SP if [o] is Immediate or ExtRegOperand.
@@ -1172,6 +1330,16 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
     madd(rd, rn, rm, ZR, sz);
   }
 
+  void msub(
+    Register rd,
+    Register rn,
+    Register rm,
+    Register ra, [
+    OperandSize sz = OperandSize.s64,
+  ]) {
+    _emitMul(B15 | B24 | B25 | B27 | B28, rd, rn, rm, ra, sz);
+  }
+
   void umulh(Register rd, Register rn, Register rm) {
     _emitMul(
       B22 | B23 | B24 | B25 | B27 | B28,
@@ -1229,6 +1397,23 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
     );
   }
 
+  void cinc(
+    Register rd,
+    Register rn,
+    Condition condition, [
+    OperandSize sz = OperandSize.s64,
+  ]) {
+    csinc(rd, rn, rn, condition.inverted, sz);
+  }
+
+  void cset(
+    Register rd,
+    Condition condition, [
+    OperandSize sz = OperandSize.s64,
+  ]) {
+    csinc(rd, ZR, ZR, condition.inverted, sz);
+  }
+
   void csinv(
     Register rd,
     Register rn,
@@ -1269,6 +1454,15 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
       condition,
       sz,
     );
+  }
+
+  void cneg(
+    Register rd,
+    Register rn,
+    Condition condition, [
+    OperandSize sz = OperandSize.s64,
+  ]) {
+    csneg(rd, rn, rn, condition.inverted, sz);
   }
 
   void _emitConditionalSelect(
@@ -1481,7 +1675,7 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
     Register rm, [
     OperandSize sz = OperandSize.s64,
   ]) {
-    _emitVariableShift(B11, rd, rn, rm, sz);
+    _emitDataProcessing2(B11 | B13, rd, rn, rm, sz);
   }
 
   void lslv(
@@ -1490,7 +1684,7 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
     Register rm, [
     OperandSize sz = OperandSize.s64,
   ]) {
-    _emitVariableShift(0, rd, rn, rm, sz);
+    _emitDataProcessing2(B13, rd, rn, rm, sz);
   }
 
   void lsrv(
@@ -1499,10 +1693,19 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
     Register rm, [
     OperandSize sz = OperandSize.s64,
   ]) {
-    _emitVariableShift(B10, rd, rn, rm, sz);
+    _emitDataProcessing2(B10 | B13, rd, rn, rm, sz);
   }
 
-  void _emitVariableShift(
+  void sdiv(
+    Register rd,
+    Register rn,
+    Register rm, [
+    OperandSize sz = OperandSize.s64,
+  ]) {
+    _emitDataProcessing2(B10 | B11, rd, rn, rm, sz);
+  }
+
+  void _emitDataProcessing2(
     int opcode,
     Register rd,
     Register rn,
@@ -1511,7 +1714,7 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
   ) {
     assert(sz.is32or64);
     emit(
-      (B13 | B22 | B23 | B25 | B27 | B28) |
+      (B22 | B23 | B25 | B27 | B28) |
           opcode |
           rd.encodingRd() |
           rn.encodingRn() |
@@ -1795,20 +1998,8 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
   /// Load-Acquire Register.
   void ldar(Register rt, Register rn, [OperandSize sz = OperandSize.s64]) {
     _emitLoadStoreExclusive(
-      B10 |
-          B11 |
-          B12 |
-          B13 |
-          B14 |
-          B15 |
-          B16 |
-          B17 |
-          B18 |
-          B19 |
-          B20 |
-          B22 |
-          B23 |
-          B27,
+      B10 | B11 | B12 | B13 | B14 | B15 | B22 | B23 | B27,
+      ZR,
       rt,
       rn,
       sz,
@@ -1818,27 +2009,41 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
   /// Store-Release Register.
   void stlr(Register rt, Register rn, [OperandSize sz = OperandSize.s64]) {
     _emitLoadStoreExclusive(
-      B10 |
-          B11 |
-          B12 |
-          B13 |
-          B14 |
-          B15 |
-          B16 |
-          B17 |
-          B18 |
-          B19 |
-          B20 |
-          B23 |
-          B27,
+      B10 | B11 | B12 | B13 | B14 | B15 | B23 | B27,
+      ZR,
       rt,
       rn,
       sz,
     );
   }
 
+  /// Load-Exclusive Register.
+  void ldxr(Register rt, Register rn, [OperandSize sz = OperandSize.s64]) {
+    assert(sz.is64 || !sz.isSigned);
+    _emitLoadStoreExclusive(
+      B10 | B11 | B12 | B13 | B14 | B22 | B27,
+      ZR,
+      rt,
+      rn,
+      sz,
+    );
+  }
+
+  /// Store-Exclusive Register.
+  void stxr(
+    Register rs,
+    Register rt,
+    Register rn, [
+    OperandSize sz = OperandSize.s64,
+  ]) {
+    assert(rs != rt);
+    assert(rs != rn || rs == ZR);
+    _emitLoadStoreExclusive(B10 | B11 | B12 | B13 | B14 | B27, rs, rt, rn, sz);
+  }
+
   void _emitLoadStoreExclusive(
     int opcode,
+    Register rs,
     Register rt,
     Register rn,
     OperandSize sz,
@@ -1848,7 +2053,33 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
       opcode |
           rn.encodingRn(allowSP: true) |
           rt.encodingRt() |
+          rs.encodingRs() |
           (sz.log2sizeInBytes << 30),
+    );
+  }
+
+  /// Clear Exclusive Monitor.
+  void clrex() {
+    emit(
+      B0 |
+          B1 |
+          B2 |
+          B3 |
+          B4 |
+          B6 |
+          B8 |
+          B9 |
+          B10 |
+          B11 |
+          B12 |
+          B13 |
+          B16 |
+          B17 |
+          B24 |
+          B26 |
+          B28 |
+          B30 |
+          B31,
     );
   }
 
@@ -1867,6 +2098,14 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
           opcode |
               rt.encodingRt |
               a.encoding(sz) |
+              (sz.is128 ? B23 : 0) |
+              ((sz.log2sizeInBytes & 3) << 30),
+        );
+      case RegExtRegAddress():
+        emit(
+          opcode |
+              rt.encodingRt |
+              a.encoding |
               (sz.is128 ? B23 : 0) |
               ((sz.log2sizeInBytes & 3) << 30),
         );
@@ -2092,54 +2331,231 @@ final class Arm64Assembler extends Assembler with Uint32OutputBuffer {
     );
   }
 
-  void fmov(FPRegister rd, Operand o, [OperandSize sz = OperandSize.s64]) {
+  void fcvt(
+    FPRegister rd,
+    FPRegister rn, [
+    OperandSize srcSize = OperandSize.s64,
+    OperandSize dstSize = OperandSize.s64,
+  ]) {
+    assert(srcSize.is16or32or64);
+    assert(dstSize.is16or32or64);
+    assert(srcSize.sizeInBytes != dstSize.sizeInBytes);
+    emit(
+      B14 |
+          B17 |
+          B21 |
+          B25 |
+          B26 |
+          B27 |
+          B28 |
+          rd.encodingRd |
+          rn.encodingRn |
+          (dstSize.is64 ? B15 : (dstSize.is32 ? 0 : (B15 | B16))) |
+          (srcSize.is64 ? B22 : (srcSize.is32 ? 0 : (B22 | B23))),
+    );
+  }
+
+  void fcvtas(
+    Register rd,
+    FPRegister rn, [
+    OperandSize srcSize = OperandSize.s64,
+    OperandSize dstSize = OperandSize.s64,
+  ]) {
+    _emitFPConversionToInteger(B18, rd, rn, srcSize, dstSize);
+  }
+
+  void fcvtzs(
+    Register rd,
+    FPRegister rn, [
+    OperandSize srcSize = OperandSize.s64,
+    OperandSize dstSize = OperandSize.s64,
+  ]) {
+    _emitFPConversionToInteger(B19 | B20, rd, rn, srcSize, dstSize);
+  }
+
+  void fcvtms(
+    Register rd,
+    FPRegister rn, [
+    OperandSize srcSize = OperandSize.s64,
+    OperandSize dstSize = OperandSize.s64,
+  ]) {
+    _emitFPConversionToInteger(B20, rd, rn, srcSize, dstSize);
+  }
+
+  void fcvtps(
+    Register rd,
+    FPRegister rn, [
+    OperandSize srcSize = OperandSize.s64,
+    OperandSize dstSize = OperandSize.s64,
+  ]) {
+    _emitFPConversionToInteger(B19, rd, rn, srcSize, dstSize);
+  }
+
+  void _emitFPConversionToInteger(
+    int opcode,
+    Register rd,
+    FPRegister rn,
+    OperandSize srcSize,
+    OperandSize dstSize,
+  ) {
+    assert(srcSize.is16or32or64);
+    assert(dstSize.is32or64);
+    emit(
+      B21 |
+          B25 |
+          B26 |
+          B27 |
+          B28 |
+          opcode |
+          rd.encodingRd() |
+          rn.encodingRn |
+          (srcSize.is64 ? B22 : (dstSize.is32 ? 0 : (B22 | B23))) |
+          (dstSize.is64 ? B31 : 0),
+    );
+  }
+
+  void fmov(
+    PhysicalRegister rd,
+    Operand o, [
+    OperandSize sz = OperandSize.s64,
+  ]) {
     assert(sz.is16or32or64);
-    switch (o) {
+    switch (rd) {
       case FPRegister():
-        emit(
-          B14 |
-              B21 |
-              B25 |
-              B26 |
-              B27 |
-              B28 |
-              rd.encodingRd |
-              o.encodingRn |
-              (sz.is64 ? B22 : (sz.is32 ? 0 : (B22 | B23))),
-        );
-        break;
+        switch (o) {
+          case FPRegister():
+            emit(
+              B14 |
+                  B21 |
+                  B25 |
+                  B26 |
+                  B27 |
+                  B28 |
+                  rd.encodingRd |
+                  o.encodingRn |
+                  (sz.is64 ? B22 : (sz.is32 ? 0 : (B22 | B23))),
+            );
+            break;
+          case Register():
+            assert(sz.is32or64);
+            emit(
+              B16 |
+                  B17 |
+                  B18 |
+                  B21 |
+                  B25 |
+                  B26 |
+                  B27 |
+                  B28 |
+                  rd.encodingRd |
+                  o.encodingRn() |
+                  (sz.is64 ? (B22 | B31) : 0),
+            );
+            break;
+          case Immediate():
+            emit(
+              B12 |
+                  B21 |
+                  B25 |
+                  B26 |
+                  B27 |
+                  B28 |
+                  rd.encodingRd |
+                  (o.encodingFpImm(sz) << 13) |
+                  (sz.is64 ? B22 : (sz.is32 ? 0 : (B22 | B23))),
+            );
+            break;
+          default:
+            throw 'Unexpect operand ${o.runtimeType}';
+        }
       case Register():
-        emit(
-          B16 |
+        switch (o) {
+          case FPRegister():
+            assert(sz.is32or64);
+            emit(
               B17 |
-              B18 |
-              B21 |
-              B25 |
-              B26 |
-              B27 |
-              B28 |
-              rd.encodingRd |
-              o.encodingRn() |
-              (sz.is64 ? B22 : (sz.is32 ? 0 : (B22 | B23))) |
-              (sz.is64 ? B31 : 0),
-        );
-        break;
-      case Immediate():
-        emit(
-          B12 |
-              B21 |
-              B25 |
-              B26 |
-              B27 |
-              B28 |
-              rd.encodingRd |
-              (o.encodingFpImm(sz) << 13) |
-              (sz.is64 ? B22 : (sz.is32 ? 0 : (B22 | B23))),
-        );
-        break;
+                  B18 |
+                  B21 |
+                  B25 |
+                  B26 |
+                  B27 |
+                  B28 |
+                  rd.encodingRd() |
+                  o.encodingRn |
+                  (sz.is64 ? (B22 | B31) : 0),
+            );
+            break;
+          default:
+            throw 'Unexpect operand ${o.runtimeType}';
+        }
       default:
-        throw 'Unexpect operand ${o.runtimeType}';
+        throw 'Unexpect destination register ${rd.runtimeType}';
     }
+  }
+
+  void fabs(FPRegister rd, FPRegister rn, [OperandSize sz = OperandSize.s64]) {
+    _emitFPDataProcessing1(B15, rd, rn, sz);
+  }
+
+  void fneg(FPRegister rd, FPRegister rn, [OperandSize sz = OperandSize.s64]) {
+    _emitFPDataProcessing1(B16, rd, rn, sz);
+  }
+
+  void fsqrt(FPRegister rd, FPRegister rn, [OperandSize sz = OperandSize.s64]) {
+    _emitFPDataProcessing1(B15 | B16, rd, rn, sz);
+  }
+
+  void frintp(
+    FPRegister rd,
+    FPRegister rn, [
+    OperandSize sz = OperandSize.s64,
+  ]) {
+    _emitFPDataProcessing1(B15 | B18, rd, rn, sz);
+  }
+
+  void frintm(
+    FPRegister rd,
+    FPRegister rn, [
+    OperandSize sz = OperandSize.s64,
+  ]) {
+    _emitFPDataProcessing1(B16 | B18, rd, rn, sz);
+  }
+
+  void frintz(
+    FPRegister rd,
+    FPRegister rn, [
+    OperandSize sz = OperandSize.s64,
+  ]) {
+    _emitFPDataProcessing1(B15 | B16 | B18, rd, rn, sz);
+  }
+
+  void frinta(
+    FPRegister rd,
+    FPRegister rn, [
+    OperandSize sz = OperandSize.s64,
+  ]) {
+    _emitFPDataProcessing1(B17 | B18, rd, rn, sz);
+  }
+
+  void _emitFPDataProcessing1(
+    int opcode,
+    FPRegister rd,
+    FPRegister rn,
+    OperandSize sz,
+  ) {
+    assert(sz.is16or32or64);
+    emit(
+      B14 |
+          B21 |
+          B25 |
+          B26 |
+          B27 |
+          B28 |
+          opcode |
+          rd.encodingRd |
+          rn.encodingRn |
+          (sz.is64 ? B22 : (sz.is32 ? 0 : (B22 | B23))),
+    );
   }
 
   void fadd(
@@ -2262,6 +2678,7 @@ extension on Register {
   int encodingRn({bool allowSP = false}) => encoding(allowSP: allowSP) << 5;
   int encodingRa({bool allowSP = false}) => encoding(allowSP: allowSP) << 10;
   int encodingRm({bool allowSP = false}) => encoding(allowSP: allowSP) << 16;
+  int encodingRs({bool allowSP = false}) => encoding(allowSP: allowSP) << 16;
   int encodingRt({bool allowSP = false}) => encoding(allowSP: allowSP);
   int encodingRt2({bool allowSP = false}) => encoding(allowSP: allowSP) << 10;
 }

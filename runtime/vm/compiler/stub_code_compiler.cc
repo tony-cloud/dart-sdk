@@ -1750,6 +1750,10 @@ void StubCodeCompiler::GenerateAsynchronousGapMarkerStub() {
   __ Breakpoint();  // Marker stub.
 }
 
+void StubCodeCompiler::GenerateDynamicInvocationForwarderStub() {
+  __ Breakpoint();  // Implemented in modular AOT.
+}
+
 void StubCodeCompiler::GenerateUnknownDartCodeStub() {
   // Enter frame to include caller into the backtrace.
   __ EnterStubFrame();
@@ -1834,6 +1838,16 @@ void StubCodeCompiler::GenerateBoxFloat64x2Stub() {
 #if !defined(TARGET_ARCH_RISCV32) && !defined(TARGET_ARCH_RISCV64)
   GenerateBoxFpuValueStub(assembler, compiler::Float64x2Class(),
                           kBoxFloat64x2RuntimeEntry,
+                          &Assembler::StoreUnboxedSimd128);
+#else
+  __ Stop("Not supported on RISC-V.");
+#endif
+}
+
+void StubCodeCompiler::GenerateBoxInt32x4Stub() {
+#if !defined(TARGET_ARCH_RISCV32) && !defined(TARGET_ARCH_RISCV64)
+  GenerateBoxFpuValueStub(assembler, compiler::Int32x4Class(),
+                          kBoxInt32x4RuntimeEntry,
                           &Assembler::StoreUnboxedSimd128);
 #else
   __ Stop("Not supported on RISC-V.");

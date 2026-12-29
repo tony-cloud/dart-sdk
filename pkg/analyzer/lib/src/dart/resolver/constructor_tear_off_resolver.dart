@@ -57,13 +57,33 @@ class ConstructorTearOffResolver {
       var enclosingElement = node.typeReference.element;
       if (enclosingElement is TypeAliasElement) {
         var aliasedType = enclosingElement.aliasedType;
+        if (aliasedType is FunctionType) {
+          var typeReference = node.typeReference;
+          var aliasName = switch (typeReference.importPrefix) {
+            var prefix? => '${prefix.name.lexeme}.${typeReference.name.lexeme}',
+            _ => typeReference.name.lexeme,
+          };
+          var isWriteOnly = switch (node.parent2) {
+            AssignmentTarget(hasRead: false) => true,
+            _ => false,
+          };
+          _resolver.diagnosticReporter.report(
+            (isWriteOnly
+                    ? diag.undefinedSetterOnFunctionType.withArguments(
+                        setterName: name.lexeme,
+                        functionTypeAliasName: aliasName,
+                      )
+                    : diag.undefinedGetterOnFunctionType.withArguments(
+                        getterName: name.lexeme,
+                        functionTypeAliasName: aliasName,
+                      ))
+                .at(name),
+          );
+        }
         enclosingElement = aliasedType is InterfaceType
             ? aliasedType.element
             : null;
       }
-      // TODO(srawlins): Handle `enclosingElement` being a function typedef:
-      // typedef F<T> = void Function(); var a = F<int>.extensionOnType;`.
-      // This is illegal.
       if (enclosingElement is InterfaceElement) {
         var method =
             enclosingElement.getMethod(name.lexeme) ??
@@ -123,29 +143,22 @@ class ConstructorTearOffResolver {
       var rawElement = elementToInfer.element.baseElement;
       var constructorType = elementToInfer.asType;
 
-      var inferred =
-          _resolver.inferenceHelper.inferTearOff2(
-                node,
-                constructorType,
-                contextType: contextType,
-                recordTypeArguments: (typeArguments) {
-                  node.tearOffTypeArgumentTypes = typeArguments;
-                },
-              )
-              as FunctionType?;
-
-      if (inferred != null) {
-        var inferredReturnType = inferred.returnType as InterfaceType;
-
-        // Update the static element as well. This is used in some cases, such
-        // as computing constant values. It is stored in two places.
-        var constructorElement = SubstitutedConstructorElementImpl.from2(
-          rawElement,
-          inferredReturnType,
-        );
-
-        node.element = constructorElement;
-        node.recordStaticType(inferred, resolver: _resolver);
+      node.element = SubstitutedConstructorElementImpl.from2(
+        rawElement,
+        constructorType.returnType as InterfaceType,
+      );
+      node.recordStaticType(constructorType, resolver: _resolver);
+      var typeArgumentTypes = <TypeImpl>[];
+      _resolver.inferenceHelper.inferTearOff(
+        node,
+        constructorType,
+        contextType: contextType,
+        recordTypeArguments: (types) {
+          typeArgumentTypes = types;
+        },
+      );
+      if (typeArgumentTypes.isNotEmpty) {
+        _resolver.wrapFunctionInstantiation(node, typeArgumentTypes);
       }
     } else {
       var constructorElement = node.element;

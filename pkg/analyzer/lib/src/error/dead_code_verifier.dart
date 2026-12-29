@@ -385,6 +385,16 @@ class NullSafetyDeadCodeVerifier {
     }
   }
 
+  /// Records a dead interval structurally anchored at [node] and beginning at
+  /// [firstToken].
+  ///
+  /// Canonical property nodes store the selected name as a token, so unlike
+  /// their V1 projections they have no name child at which dead-code
+  /// traversal can begin.
+  void recordDeadIntervalAt(AstNode node, Token firstToken) {
+    _visitNode(node, firstToken);
+  }
+
   void tryStatementEnter(TryStatement node) {
     var verifier = _CatchClausesVerifier(_typeSystem, (
       first,
@@ -409,10 +419,9 @@ class NullSafetyDeadCodeVerifier {
     var first = node.sections.firstOrNull;
     var body = first?.body;
     if (body is CascadePropertyExtraction ||
-        body is PropertyAccess ||
-        body is MethodInvocation ||
+        body is CascadeMethodInvocation ||
         body is CascadeIndexExpression) {
-      _verifyUnassignedSimpleIdentifier(node, node.target2, first!.operator);
+      _verifyUnassignedVariable(node, node.target2, first!.operator);
     }
   }
 
@@ -423,42 +432,22 @@ class NullSafetyDeadCodeVerifier {
     verifier.nextCatchClause(node);
   }
 
-  void verifyIndexExpression(IndexExpression node) {
-    _verifyUnassignedSimpleIdentifier(node, node.target2, node.question);
-  }
-
-  void verifyIndexExpression2(IndexExpression2 node) {
-    _verifyUnassignedSimpleIdentifier(node, node.receiver, node.question);
-  }
-
-  void verifyMethodInvocation(MethodInvocation node) {
-    _verifyUnassignedSimpleIdentifier(node, node.target2, node.operator);
-  }
-
   void verifyNullAwareAccess(
     AstNode node,
     Expression receiver,
     Token operator,
   ) {
-    _verifyUnassignedSimpleIdentifier(node, receiver, operator);
+    _verifyUnassignedVariable(node, receiver, operator);
   }
 
-  void verifyPropertyAccess(PropertyAccess node) {
-    _verifyUnassignedSimpleIdentifier(node, node.target2, node.operator);
+  void verifyReceiverIndexExpression(ReceiverIndexExpression node) {
+    if (node.receiver case Expression receiver) {
+      _verifyUnassignedVariable(node, receiver, node.question);
+    }
   }
 
   void visitNode(AstNode node) {
     _visitNode(node, node.beginToken);
-  }
-
-  /// Records a dead interval structurally anchored at [node] and beginning at
-  /// [firstToken].
-  ///
-  /// Canonical property nodes store the selected name as a token, so unlike
-  /// their V1 projections they have no name child at which dead-code
-  /// traversal can begin.
-  void visitNullAwareAccess(AstNode node, Token firstToken) {
-    _visitNode(node, firstToken);
   }
 
   bool _containsFirstDeadNode(AstNode parent) {
@@ -468,7 +457,7 @@ class NullSafetyDeadCodeVerifier {
     return false;
   }
 
-  void _verifyUnassignedSimpleIdentifier(
+  void _verifyUnassignedVariable(
     AstNode node,
     Expression? target,
     Token? operator,
@@ -488,16 +477,20 @@ class NullSafetyDeadCodeVerifier {
     }
 
     target = target?.unParenthesized2;
-    if (target is SimpleIdentifier) {
-      var element = target.element;
-      if (element is PromotableElementImpl &&
-          flowAnalysis.isDefinitelyUnassigned(target, element)) {
+    var element = switch (target) {
+      UnqualifiedNameExpression(
+        resolution: VariableReadResolution(:var element),
+      ) =>
+        element,
+      _ => null,
+    };
+    if (target != null && element is PromotableElementImpl) {
+      if (flowAnalysis.isDefinitelyUnassigned(target, element)) {
         var parent = node.parent2;
-        while (parent is MethodInvocation ||
-            parent is PropertyAccess ||
+        while (parent is FunctionInvocation ||
+            parent is ParsedExpression ||
             parent is PropertyExtraction ||
-            parent is IndexExpression2 ||
-            parent is IndexExpression) {
+            parent is IndexExpression2) {
           node = parent!;
           parent = node.parent2;
         }

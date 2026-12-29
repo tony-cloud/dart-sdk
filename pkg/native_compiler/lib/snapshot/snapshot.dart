@@ -67,13 +67,8 @@ enum PredefinedClusters {
   closureRefs,
   argumentsDescriptorRefs,
   recordShapeRefs,
-  closureDatas,
-  functions,
   ints,
   doubles,
-  lists,
-  maps,
-  sets,
   records,
   instantiatedClosures,
   typeParameters,
@@ -82,6 +77,12 @@ enum PredefinedClusters {
   recordTypes,
   typeParameterTypes,
   typeArguments,
+  closureDatas,
+  functions,
+  lists,
+  maps,
+  sets,
+  instances, // Separate cluster for every class.
   codes,
   icDatas,
   subtypeTestCaches,
@@ -91,7 +92,6 @@ enum PredefinedClusters {
   catchEntryMoves,
   compressedStackMaps,
   codeSourceMap,
-  instances, // Separate cluster for every class.
 }
 
 /// Object pool entry kinds in the module snapshots.
@@ -149,6 +149,7 @@ class SnapshotSerializer {
   );
   final Map<ast.Class, SerializationCluster> _instanceClusters = {};
   final SnapshotStreamWriter out = SnapshotStreamWriter();
+  final List<({StubCode stub, Code code})> _rootStubs = [];
 
   SnapshotSerializer(
     this.targetCPU,
@@ -164,7 +165,9 @@ class SnapshotSerializer {
     addBaseObject(const ast.VoidType());
     addBaseObject(const ast.NullType());
     addBaseObject(const ast.NeverType.nonNullable());
-    addBaseObject(ast.ListConstant(const ast.DynamicType(), const []));
+    addBaseObject(
+      ast.ListConstant(const ast.DynamicType(), ast.ConstantList.empty),
+    );
     addBaseObject(UndefinedConstant());
     addBaseObject(ExceptionHandlers(hasAsyncHandler: false));
     addBaseObject(ExceptionHandlers(hasAsyncHandler: true));
@@ -173,11 +176,6 @@ class SnapshotSerializer {
     addBaseObject(RuntimeConstantObject(.uninitializedData));
     addBaseObject(RuntimeConstantObject(.mutableEmptyList));
     // TODO: generate these stubs instead of referencing them from the VM.
-    addBaseObject(StubCode.Subtype1TestCache);
-    addBaseObject(StubCode.Subtype2TestCache);
-    addBaseObject(StubCode.Subtype3TestCache);
-    addBaseObject(StubCode.Subtype4TestCache);
-    addBaseObject(StubCode.Subtype6TestCache);
     addBaseObject(StubCode.InstantiateTypeArguments);
     addBaseObject(StubCode.InitAsync);
     addBaseObject(StubCode.InitAsyncStar);
@@ -190,6 +188,7 @@ class SnapshotSerializer {
     addBaseObject(StubCode.ReturnAsync);
     addBaseObject(StubCode.ReturnAsyncNotFuture);
     addBaseObject(StubCode.ReturnAsyncStar);
+    addBaseObject(StubCode.CloneSuspendState);
     addBaseObject(StubCode.CallBootstrapNative);
     numObjects = numBaseObjects;
   }
@@ -210,8 +209,11 @@ class SnapshotSerializer {
     );
 
     final clusters = [
-      for (final c in _clusters) ?c,
-      ..._instanceClusters.values,
+      for (final clusterId in PredefinedClusters.values)
+        if (clusterId == .instances)
+          ..._instanceClusters.values
+        else
+          ?_clusters[clusterId.index],
     ];
     out.writeUint(clusters.length);
 
@@ -229,6 +231,7 @@ class SnapshotSerializer {
     for (final cluster in clusters) {
       cluster.writePostLoad(this);
     }
+    writeRoots();
 
     fillHeader(SnapshotKind.module);
   }
@@ -237,6 +240,14 @@ class SnapshotSerializer {
     out.writeUint(Snapshot.moduleSnapshotFormatVersion);
     out.writeUint8List(utf8.encode(targetCPU.name));
     out.writeByte(0);
+  }
+
+  void writeRoots() {
+    writeUint(_rootStubs.length);
+    for (final e in _rootStubs) {
+      writeUint(e.stub.index);
+      writeRefId(e.code);
+    }
   }
 
   void fillHeader(SnapshotKind kind) {
@@ -257,13 +268,18 @@ class SnapshotSerializer {
     }
   }
 
+  void addRootStub(StubCode stub, Code code) {
+    _rootStubs.add((stub: stub, code: code));
+    addRoot(code);
+  }
+
   Object? preprocess(Object? obj) => switch (obj) {
     ast.Name() => Name(obj.text, obj.library),
     ast.PrimitiveConstant() when obj is! ast.DoubleConstant => obj.value,
     ast.TypeLiteralConstant() => preprocess(obj.type),
     ast.SymbolConstant() => ast.InstanceConstant(
       GlobalContext.instance.coreTypes.internalSymbolClass.reference,
-      const [],
+      ast.DartTypeList.empty,
       {
         GlobalContext.instance.coreTypes.index
             .getField('dart:_internal', 'Symbol', '_name')
@@ -276,7 +292,7 @@ class SnapshotSerializer {
     ast.FutureOrType() => ast.InterfaceType(
       GlobalContext.instance.coreTypes.deprecatedFutureOrClass,
       obj.declaredNullability,
-      [obj.typeArgument],
+      ast.DartTypeList(obj.typeArgument),
     ),
     ast.ExtensionType() => preprocess(obj.extensionTypeErasure),
     ast.NeverType() when obj.nullability == .nullable => const ast.NullType(),
@@ -480,7 +496,10 @@ ast.Constant getNameConstant(String name, ast.Library? library) =>
 /// Create a ListConstant from given [elements], wrapping them if needed.
 ast.ListConstant getListConstant(List<Object?> elements) => ast.ListConstant(
   const ast.DynamicType(),
-  [for (final e in elements) e is ast.Constant ? e : WrapperConstant(e)],
+  ast.ConstantList.mapped(
+    elements,
+    (e) => e is ast.Constant ? e : WrapperConstant(e),
+  ),
 );
 
 final class LibraryRefSerializationCluster extends SerializationCluster {
@@ -1095,9 +1114,13 @@ final class MapSerializationCluster extends SerializationCluster {
   @override
   void trace(SnapshotSerializer serializer, Object object) {
     final map = object as ast.MapConstant;
-    final data = ast.ListConstant(const ast.DynamicType(), [
-      for (final entry in map.entries) ...[entry.key, entry.value],
-    ]);
+    final data = ast.ListConstant(
+      const ast.DynamicType(),
+      ast.ConstantList.generate(map.entries.length * 2, (i) {
+        final entry = map.entries[i >> 1];
+        return i.isEven ? entry.key : entry.value;
+      }),
+    );
     _objects.add(map);
     _dataLists.add(data);
     serializer.push(_typeArguments(map));
@@ -1583,17 +1606,8 @@ final class TypeParameterTypeSerializationCluster extends SerializationCluster {
     switch (declaration) {
       case ast.Class():
         return declaration;
-      case ast.Procedure():
-        return serializer.functionRegistry.getFunction(
-          declaration,
-          isGetter: declaration.isGetter,
-          isSetter: declaration.isSetter,
-        );
-      case ast.LocalFunction():
-        return serializer.functionRegistry.getFunction(
-          getEnclosingMember(declaration),
-          localFunction: declaration,
-        );
+      case ast.GenericFunction():
+        return declaration.function.computeThisFunctionType(.nonNullable);
       default:
         throw 'Unexpected type parameter declaration ${declaration.runtimeType} $declaration';
     }
@@ -1805,6 +1819,7 @@ final class ObjectPoolSerializationCluster extends SerializationCluster {
               entry.selector,
             );
             serializer.push(icData);
+            serializer.push(entry.dispatcherCode);
           case SubtypeTestCacheWithName():
             serializer.push(entry.stc);
             serializer.push(entry.name);
@@ -1848,9 +1863,11 @@ final class ObjectPoolSerializationCluster extends SerializationCluster {
             case InterfaceCallEntry():
               serializer.writeUint(ObjectPoolEntryKind.interfaceCall.index);
               serializer.writeRefId(icDatas[entry]);
+              serializer.writeRefId(entry.dispatcherCode);
             case DynamicCallEntry():
               serializer.writeUint(ObjectPoolEntryKind.dynamicCall.index);
               serializer.writeRefId(icDatas[entry]);
+              serializer.writeRefId(entry.dispatcherCode);
             case SubtypeTestCacheWithName():
               serializer.writeUint(ObjectPoolEntryKind.objectRef.index);
               serializer.writeRefId(entry.stc);

@@ -17,6 +17,7 @@
 
 #include "bin/dartutils.h"
 #include "include/dart_api.h"
+#include "include/dart_embedder_api.h"
 #include "include/dart_engine.h"
 #include "include/dart_native_api.h"
 #include "vm/dart_api_impl.h"
@@ -312,7 +313,7 @@ void ExpectDeadCallbacks(const std::vector<uintptr_t>& pointers) {
            "closed full-domain callback retained live metadata");
   }
 }
-void RunCallbacks(Dart_Isolate isolate) {
+void RunCallbacks(Dart_Isolate isolate, bool groups) {
   const auto initial = CountCallbacks();
   Dart_Handle path = Text(asset_path);
   const auto static_pointer = static_cast<uintptr_t>(
@@ -325,10 +326,10 @@ void RunCallbacks(Dart_Isolate isolate) {
              static_counts.ports == initial.ports,
          "noncloseable Pointer.fromFunction must own one root/list entry only");
   const intptr_t count = 2 * dart::FfiCallbackMetadata::NumCallbackTrampolinesPerPage() + 17;
-  Dart_Handle args[] = {Text(asset_path), Dart_NewInteger(count)};
-  auto values = Invoke(Lookup(kPlugin), "prepareCallbacks", 2, args);
+  Dart_Handle args[] = {Text(asset_path), Dart_NewInteger(count), Dart_NewBoolean(groups)};
+  auto values = Invoke(Lookup(kPlugin), "prepareCallbacks", 3, args);
   intptr_t length = 0; Check(Dart_ListLength(values, &length));
-  Expect(length == count + 7, "callback pool did not cross signed alias pages");
+  Expect(length == count + (groups ? 7 : 6), "callback pool did not cross signed alias pages");
   std::vector<uintptr_t> pointers;
   std::set<uintptr_t> alias_pages;
   for (intptr_t i = 0; i < length; ++i) {
@@ -361,9 +362,12 @@ void RunCallbacks(Dart_Isolate isolate) {
       "self-close leaked full-domain callback roots/list/keepalive/ports");
   auto threads = reinterpret_cast<int64_t (*)(void*, void*)>(Required("FullThreads"));
   Dart_ExitScope(); Dart_ExitIsolate();
-  Expect(threads(reinterpret_cast<void*>(pointers[5]),
-                 reinterpret_cast<void*>(pointers[4])) == 105,
-         "concurrent foreign group callbacks returned wrong values");
+  // The two native workers always post listener messages. Only the experimental
+  // mode allows them to call Dart synchronously through a group-bound callback.
+  void* group_callback = groups ? reinterpret_cast<void*>(pointers[5]) : nullptr;
+  Expect(threads(group_callback, reinterpret_cast<void*>(pointers[4])) ==
+             (groups ? 105 : 0),
+         "concurrent native callback workers returned wrong values");
   Dart_EnterIsolate(isolate); Dart_EnterScope();
   for (intptr_t i = 0; i < 32; ++i) {
     if (Number(Invoke(Lookup(kPlugin), "listenerDone")) == 1) break;
@@ -388,7 +392,8 @@ void RunCallbacks(Dart_Isolate isolate) {
            "noncloseable static callback was incorrectly retired by cleanup");
   }
   std::cout << "FULL_FFI_CLEANUP:dead-metadata-roots-list-ports-keepalive-static-survivor" << std::endl;
-  std::cout << "FULL_FFI_CALLBACKS:local-static-capture-aggregate-listener-group-gc-close-pages" << std::endl;
+  std::cout << "FULL_FFI_CALLBACKS:local-static-capture-aggregate-listener"
+            << (groups ? "-group" : "") << "-gc-close-pages" << std::endl;
 }
 
 void ExpectDiagnostic(Dart_Handle result, const char* expected) {
@@ -529,6 +534,9 @@ void RunRejection(const DartEngine_SnapshotData& snapshot,
 
 int main(int argc, char** argv) {
   // snapshot, SBR, released dylib, base|update, envelope directory, B hash, payload hash
+  const bool groups = argc > 1 &&
+      std::strcmp(argv[argc - 1], "--experimental-group-callbacks") == 0;
+  if (groups) --argc;
   const bool reject = argc == 9 && std::strcmp(argv[4], "--reject") == 0;
   if ((!reject && argc != 8) || !Dart_IsPrecompiledRuntime() || !Dart_AotPatchingEnabled()) return 2;
   const bool update = std::strcmp(argv[4], "update") == 0;
@@ -536,7 +544,14 @@ int main(int argc, char** argv) {
   asset_path = argv[3]; fixture = dlopen(asset_path, RTLD_NOW | RTLD_GLOBAL);
   Expect(fixture != nullptr, "cannot open released native fixture");
   char* error = nullptr;
-  Expect(DartEngine_Init(&error), error ? error : "engine init failed");
+  if (groups) {
+    Expect(dart::embedder::InitOnce(&error), error ? error : "embedder init failed");
+    const char* vm_flags[] = {"--precompilation", "--experimental-shared-data"};
+    error = Dart_SetVMFlags(2, vm_flags);
+    Expect(error == nullptr, error ? error : "");
+  } else {
+    Expect(DartEngine_Init(&error), error ? error : "engine init failed");
+  }
   const auto snapshot = DartEngine_AotSnapshotFromFile(argv[1], &error);
   Expect(error == nullptr, error ? error : "");
   Dart_InitializeParams init = {}; init.version = DART_INITIALIZE_PARAMS_CURRENT_VERSION;
@@ -685,7 +700,7 @@ int main(int argc, char** argv) {
     InspectCache("changeRecord", true);
     if (update) {
       Expect(resolver_calls == 3, "added URI did not use postinstall resolver");
-      RunCallbacks(isolate);
+      RunCallbacks(isolate, groups);
     }
     std::cout << "FULL_FFI_PASS:" << argv[4] << ":fresh-group-" << group << std::endl;
     Dart_ExitScope(); Dart_ShutdownIsolate();

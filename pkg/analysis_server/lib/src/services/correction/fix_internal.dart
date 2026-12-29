@@ -6,6 +6,7 @@ import 'package:analysis_server/src/services/correction/dart/add_async.dart';
 import 'package:analysis_server/src/services/correction/dart/add_await.dart';
 import 'package:analysis_server/src/services/correction/dart/add_call_super.dart';
 import 'package:analysis_server/src/services/correction/dart/add_class_modifier.dart';
+import 'package:analysis_server/src/services/correction/dart/add_closure.dart';
 import 'package:analysis_server/src/services/correction/dart/add_const.dart';
 import 'package:analysis_server/src/services/correction/dart/add_diagnostic_property_reference.dart';
 import 'package:analysis_server/src/services/correction/dart/add_empty_argument_list.dart';
@@ -151,7 +152,6 @@ import 'package:analysis_server/src/services/correction/dart/remove_constructor_
 import 'package:analysis_server/src/services/correction/dart/remove_dead_code.dart';
 import 'package:analysis_server/src/services/correction/dart/remove_dead_if_null.dart';
 import 'package:analysis_server/src/services/correction/dart/remove_default_value.dart';
-import 'package:analysis_server/src/services/correction/dart/remove_deprecated_new_in_comment_reference.dart';
 import 'package:analysis_server/src/services/correction/dart/remove_duplicate_case.dart';
 import 'package:analysis_server/src/services/correction/dart/remove_empty_catch.dart';
 import 'package:analysis_server/src/services/correction/dart/remove_empty_constructor_body.dart';
@@ -182,6 +182,7 @@ import 'package:analysis_server/src/services/correction/dart/remove_print.dart';
 import 'package:analysis_server/src/services/correction/dart/remove_question_mark.dart';
 import 'package:analysis_server/src/services/correction/dart/remove_required.dart';
 import 'package:analysis_server/src/services/correction/dart/remove_returned_value.dart';
+import 'package:analysis_server/src/services/correction/dart/remove_this_alias.dart';
 import 'package:analysis_server/src/services/correction/dart/remove_this_expression.dart';
 import 'package:analysis_server/src/services/correction/dart/remove_to_list.dart';
 import 'package:analysis_server/src/services/correction/dart/remove_type_annotation.dart';
@@ -333,6 +334,7 @@ final _builtInLintGenerators = <DiagnosticCode, List<ProducerGenerator>>{
   diag.directivesOrderingAlphabetical: [OrganizeImports.new],
   diag.directivesOrderingExports: [OrganizeImports.new],
   diag.directivesOrderingPackageBeforeRelative: [OrganizeImports.new],
+  diag.discardedFutureOr: [AddAsync.discardedFutures],
   diag.discardedFutures: [AddAsync.discardedFutures, WrapInUnawaited.new],
   diag.emptyCatches: [RemoveEmptyCatch.new],
   diag.emptyConstructorBodies: [RemoveEmptyConstructorBody.new],
@@ -445,6 +447,7 @@ final _builtInLintGenerators = <DiagnosticCode, List<ProducerGenerator>>{
     ConvertToConstantPattern.new,
     ConvertToWildcardPattern.new,
   ],
+  diag.unawaitedFutureOr: [AddAwait.unawaited],
   diag.unawaitedFutures: [AddAwait.unawaited, WrapInUnawaited.new],
   diag.unnecessaryAsync: [RemoveAsync.unnecessary],
   diag.unnecessaryAwaitInReturn: [RemoveKeyword.awaitKeyword],
@@ -484,6 +487,7 @@ final _builtInLintGenerators = <DiagnosticCode, List<ProducerGenerator>>{
   ],
   diag.unnecessaryToListInSpreads: [RemoveToList.new],
   diag.unnecessaryThis: [RemoveThisExpression.new],
+  diag.unnecessaryThisAlias: [RemoveThisAlias.new],
   diag.unnecessaryTypeNameInConstructor: [RemoveTypeName.new],
   diag.unnecessaryUnawaited: [RemoveUnawaited.new],
   diag.unnecessaryUnderscores: [ConvertToWildcardVariable.automatically],
@@ -515,7 +519,10 @@ final _builtInLintGenerators = <DiagnosticCode, List<ProducerGenerator>>{
 };
 
 final _builtInLintMultiGenerators = {
-  diag.commentReferences: [ImportLibrary.forType, ImportLibrary.forExtension],
+  diag.commentReferences: [
+    ImportLibrary.forCommentReference,
+    ImportLibrary.forExtensionCommentReference,
+  ],
   diag.deprecatedMemberUseFromSamePackageWithoutMessage: [DataDriven.new],
   diag.deprecatedMemberUseFromSamePackageWithMessage: [DataDriven.new],
   diag.migrateDesignWidgets: [DataDriven.new],
@@ -535,6 +542,7 @@ final _builtInNonLintGenerators = <DiagnosticCode, List<ProducerGenerator>>{
     AddNullCheck.new,
     WrapInText.new,
     AddAwait.argumentType,
+    AddMissingClosureParameters.parameters,
   ],
   diag.asyncForInWrongContext: [AddAsync.new],
   diag.augmentationModifierExtra: [RemoveLexeme.modifier],
@@ -641,13 +649,13 @@ final _builtInNonLintGenerators = <DiagnosticCode, List<ProducerGenerator>>{
   diag.initializingFormalForNonExistentField: [ChangeTo.field, CreateField.new],
   diag.instanceAccessToStaticMember: [ChangeToStaticAccess.new],
   diag.integerLiteralImpreciseAsDouble: [ChangeToNearestPreciseValue.new],
-  diag.invalidAnnotation: [ChangeTo.annotation],
   diag.invalidAssignment: [
     AddExplicitCast.new,
     AddNullCheck.new,
     ChangeTypeAnnotation.new,
     MakeVariableNullable.new,
     AddAwait.assignment,
+    AddMissingClosureParameters.parameters,
   ],
   diag.invalidConstant: [RemoveConst.new],
   diag.invalidCovariantModifierInPrimaryConstructor: [
@@ -735,8 +743,22 @@ final _builtInNonLintGenerators = <DiagnosticCode, List<ProducerGenerator>>{
   diag.nonExhaustiveSwitchStatementPrivate: [AddMissingSwitchCases.new],
   diag.nonFinalFieldInEnum: [MakeFinal.new],
   diag.notAType: [ChangeTo.classOrMixin],
+  diag.notEnoughPositionalArgumentsNamePlural: [
+    AddMissingClosureParameters.positional,
+  ],
+  diag.notEnoughPositionalArgumentsNameSingular: [
+    AddMissingClosureParameters.positional,
+  ],
+  diag.notEnoughPositionalArgumentsPlural: [
+    AddMissingClosureParameters.positional,
+  ],
+  diag.notEnoughPositionalArgumentsSingular: [
+    AddMissingClosureParameters.positional,
+  ],
   diag.notInitializedNonNullableInstanceField: [
     AddLate.new,
+    CreateConstructorForFinalFields.requiredNamed,
+    CreateConstructorForFinalFields.requiredPositional,
     MakeVariableNullable.new,
   ],
   diag.notInitializedNonNullableVariable: [
@@ -761,12 +783,15 @@ final _builtInNonLintGenerators = <DiagnosticCode, List<ProducerGenerator>>{
     AddAsync.wrongReturnType,
     MakeReturnTypeNullable.new,
     ReplaceReturnType.new,
+    AddMissingClosureParameters.parameters,
   ],
   diag.returnOfInvalidTypeFromMethod: [
     AddAsync.wrongReturnType,
     MakeReturnTypeNullable.new,
     ReplaceReturnType.new,
+    AddMissingClosureParameters.parameters,
   ],
+  diag.returnWithoutValue: [AddMissingClosureParameters.expression],
   diag.setElementFromDeferredLibrary: [RemoveConst.new],
   diag.setElementTypeNotAssignableNullability: [
     ConvertToNullAwareSetElement.new,
@@ -821,7 +846,6 @@ final _builtInNonLintGenerators = <DiagnosticCode, List<ProducerGenerator>>{
     ConvertToNullAwareSpread.new,
   ],
   diag.uncheckedUseOfNullableValueInYieldEach: [AddNullCheck.new],
-  diag.undefinedAnnotation: [ChangeTo.annotation],
   diag.undefinedClass: [ChangeTo.classOrMixin],
   diag.undefinedClassBoolean: [ReplaceBooleanWithBool.new],
   diag.undefinedEnumConstant: [
@@ -874,6 +898,12 @@ final _builtInNonLintGenerators = <DiagnosticCode, List<ProducerGenerator>>{
   ],
   diag.undefinedIdentifierAwait: [AddAsync.new],
   diag.undefinedMethod: [
+    ChangeTo.method,
+    CreateExtensionMethod.new,
+    CreateFunction.new,
+    CreateMethod.method,
+  ],
+  diag.undefinedMethodOnTypeLiteral: [
     ChangeTo.method,
     CreateExtensionMethod.new,
     CreateFunction.new,
@@ -970,6 +1000,10 @@ final _builtInNonLintGenerators = <DiagnosticCode, List<ProducerGenerator>>{
   diag.missingConstFinalVarOrType: [AddTypeAnnotation.new],
   diag.missingEnumBody: [InsertBody.new],
   diag.missingFunctionBody: [ConvertIntoBlockBody.missingBody],
+  diag.missingIdentifier: [
+    AddMissingClosureParameters.named,
+    AddMissingClosureParameters.expression,
+  ],
   diag.missingTypedefParameters: [AddEmptyArgumentList.new],
   diag.mixinDeclaresConstructor: [RemoveConstructor.new],
   diag.patternAssignmentDeclaresVariable: [RemoveVarKeyword.new],
@@ -1022,9 +1056,6 @@ final _builtInNonLintGenerators = <DiagnosticCode, List<ProducerGenerator>>{
   diag.deprecatedExtend: [RemoveExtendsClause.new],
   diag.deprecatedImplement: [RemoveNameFromDeclarationClause.new],
   diag.deprecatedImplementsFunction: [RemoveNameFromDeclarationClause.new],
-  diag.deprecatedNewInCommentReference: [
-    RemoveDeprecatedNewInCommentReference.new,
-  ],
   diag.deprecatedSubclass: [RemoveNameFromDeclarationClause.new],
   diag.duplicateHiddenName: [RemoveNameFromCombinator.new],
   diag.duplicateImport: [RemoveUnusedImport.new],
@@ -1110,15 +1141,15 @@ final _builtInNonLintMultiGenerators = {
     CreateClass.new,
     CreateMixin.new,
     DataDriven.new,
-    ImportLibrary.forType,
+    ImportLibrary.forTypeOrMember,
   ],
-  diag.constWithNonType: [CreateClass.new, ImportLibrary.forType],
+  diag.constWithNonType: [CreateClass.new, ImportLibrary.forTypeOrMember],
   diag.dotShorthandUndefinedGetter: [DataDriven.new],
   diag.dotShorthandUndefinedInvocation: [DataDriven.new],
   diag.extendsNonClass: [
     CreateClass.new,
     DataDriven.new,
-    ImportLibrary.forType,
+    ImportLibrary.forTypeOrMember,
   ],
   diag.extraPositionalArguments: [AddMissingParameter.new, DataDriven.new],
   diag.extraPositionalArgumentsCouldBeNamed: [
@@ -1128,7 +1159,7 @@ final _builtInNonLintMultiGenerators = {
   diag.implementsNonClass: [
     CreateClass.new,
     DataDriven.new,
-    ImportLibrary.forType,
+    ImportLibrary.forTypeOrMember,
   ],
   diag.implicitSuperInitializerMissingArguments: [
     AddSuperConstructorInvocation.new,
@@ -1136,7 +1167,7 @@ final _builtInNonLintMultiGenerators = {
   diag.invalidAnnotation: [
     CreateClass.new,
     ImportLibrary.forTopLevelVariable,
-    ImportLibrary.forType,
+    ImportLibrary.forTypeOrMember,
   ],
   diag.invalidOverride: [DataDriven.new],
   diag.invalidOverrideSetter: [DataDriven.new],
@@ -1145,24 +1176,31 @@ final _builtInNonLintMultiGenerators = {
     CreateClass.new,
     CreateMixin.new,
     DataDriven.new,
-    ImportLibrary.forType,
+    ImportLibrary.forTypeOrMember,
   ],
-  diag.mixinWithNonClassSuperclass: [CreateClass.new, ImportLibrary.forType],
-  diag.newWithNonType: [CreateClass.new, ImportLibrary.forType],
+  diag.mixinWithNonClassSuperclass: [
+    CreateClass.new,
+    ImportLibrary.forTypeOrMember,
+  ],
+  diag.newWithNonType: [CreateClass.new, ImportLibrary.forTypeOrMember],
   diag.newWithUndefinedConstructorDefault: [DataDriven.new],
   diag.noDefaultSuperConstructorExplicit: [AddSuperConstructorInvocation.new],
   diag.noDefaultSuperConstructorImplicit: [
     AddSuperConstructorInvocation.new,
     CreateConstructorSuper.new,
   ],
-  diag.nonTypeInCatchClause: [ImportLibrary.forType],
+  diag.nonTypeInCatchClause: [ImportLibrary.forTypeOrMember],
   diag.nonTypeAsTypeArgument: [
     CreateClass.new,
     CreateMixin.new,
     DataDriven.new,
-    ImportLibrary.forType,
+    ImportLibrary.forTypeOrMember,
   ],
-  diag.notAType: [CreateClass.new, ImportLibrary.forType, CreateMixin.new],
+  diag.notAType: [
+    CreateClass.new,
+    ImportLibrary.forTypeOrMember,
+    CreateMixin.new,
+  ],
   diag.notEnoughPositionalArgumentsNamePlural: [DataDriven.new],
   diag.notEnoughPositionalArgumentsNameSingular: [DataDriven.new],
   diag.notEnoughPositionalArgumentsPlural: [DataDriven.new],
@@ -1170,7 +1208,7 @@ final _builtInNonLintMultiGenerators = {
   diag.typeTestWithUndefinedName: [
     CreateClass.new,
     CreateMixin.new,
-    ImportLibrary.forType,
+    ImportLibrary.forTypeOrMember,
   ],
   diag.positionalSuperFormalParameterWithPositionalArgument: [
     AddMissingParameter.new,
@@ -1187,15 +1225,10 @@ final _builtInNonLintMultiGenerators = {
   diag.uncheckedPropertyAccessOfNullableValue: [
     ImportLibrary.forExtensionMember,
   ],
-  diag.undefinedAnnotation: [
-    CreateClass.new,
-    ImportLibrary.forTopLevelVariable,
-    ImportLibrary.forType,
-  ],
   diag.undefinedClass: [
     CreateClass.new,
     DataDriven.new,
-    ImportLibrary.forType,
+    ImportLibrary.forTypeOrMember,
     CreateMixin.new,
   ],
   diag.undefinedConstructorInInitializerDefault: [
@@ -1208,14 +1241,14 @@ final _builtInNonLintMultiGenerators = {
     ImportLibrary.forExtension,
     ImportLibrary.forExtensionType,
     ImportLibrary.forFunction,
-    ImportLibrary.forType,
+    ImportLibrary.forTypeOrMember,
   ],
   diag.undefinedGetter: [
     CreateClass.new,
     DataDriven.new,
     ImportLibrary.forExtensionMember,
     ImportLibrary.forTopLevelVariable,
-    ImportLibrary.forType,
+    ImportLibrary.forTypeOrMember,
     CreateMixin.new,
   ],
   diag.undefinedIdentifier: [
@@ -1225,7 +1258,7 @@ final _builtInNonLintMultiGenerators = {
     ImportLibrary.forExtensionMember,
     ImportLibrary.forFunction,
     ImportLibrary.forTopLevelVariable,
-    ImportLibrary.forType,
+    ImportLibrary.forTypeOrMember,
     CreateMixin.new,
   ],
   diag.undefinedMethod: [
@@ -1233,7 +1266,14 @@ final _builtInNonLintMultiGenerators = {
     DataDriven.new,
     ImportLibrary.forExtensionMember,
     ImportLibrary.forFunction,
-    ImportLibrary.forType,
+    ImportLibrary.forTypeOrMember,
+  ],
+  diag.undefinedMethodOnTypeLiteral: [
+    CreateClass.new,
+    DataDriven.new,
+    ImportLibrary.forExtensionMember,
+    ImportLibrary.forFunction,
+    ImportLibrary.forTypeOrMember,
   ],
   diag.undefinedNamedParameter: [ChangeArgumentName.new, DataDriven.new],
   diag.undefinedOperator: [
@@ -1256,6 +1296,7 @@ final _builtInNonLintMultiGenerators = {
   diag.deprecatedMemberUseWithMessage: [DataDriven.new],
   diag.deprecatedExportUse: [DataDriven.new],
   diag.multipleCombinators: [MergeCombinators.new],
+  diag.multipleCombinatorsDeprecated: [MergeCombinators.new],
   diag.overrideOnNonOverridingMethod: [DataDriven.new],
 };
 

@@ -125,6 +125,24 @@ ORIGINAL_ROLES = ('dart', 'platform', 'gen_snapshot', 'harness')
 TARGET = {'os': 'macos', 'arch': 'x64', 'machine': 'x86_64'}
 
 
+def add_group_callback_options(parser):
+    parser.add_argument('--experimental-group-callbacks', action='store_true',
+                        help='Include group-bound callbacks and shared-data tests on Dart dev/main')
+
+
+def group_callbacks_enabled(args, parser):
+    requested = args.experimental_group_callbacks or getattr(args, 'transitions_only', False)
+    version = Path(__file__).with_name('VERSION').read_text()
+    channel = re.search(r'^CHANNEL\s+(\w+)$', version, re.MULTILINE)
+    if requested and (not channel or channel[1] not in ('dev', 'main')):
+        parser.error('Group-bound callbacks require --experimental-shared-data, '
+                     'which Dart only supports on the dev and main channels')
+    if not requested:
+        print('Group-bound callbacks and shared-data transitions excluded. '
+              'Use --experimental-group-callbacks on Dart dev/main to include them.')
+    return requested
+
+
 def add_prepared_options(parser):
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--prepare-only', action='store_true',
@@ -150,7 +168,7 @@ def handle_prepared_options(args, parser, suite):
                      'baseline_only', 'body_profile', 'full_assets_only', 'transitions_only', 'check_fixtures', 'macos_deployment_target')
         if any(getattr(args, name, None) for name in conflicts):
             parser.error('--run-prepared does not accept build, preparation or partial-suite options')
-        run_prepared(args.run_prepared, suite)
+        run_prepared(args.run_prepared, suite, getattr(args, 'experimental_group_callbacks', False))
         return True
     if args.prepare_only:
         if sys.platform != 'darwin' or (args.target_os, args.target_arch) != ('macos', 'x64'):
@@ -317,11 +335,11 @@ def _abi_inputs(work, originals, harness):
     return {'values': values, 'digest': hashlib.sha256(descriptor).hexdigest()}
 
 
-def _strict_runtime_inventory(suite, work, evidence):
+def _strict_runtime_inventory(suite, work, evidence, groups=False):
     from test_aot_full_replacement_ffi import verify_strict_macos_signature
     evidence.mkdir(parents=True, exist_ok=True)
     reports = []
-    for path in signed_runtime_paths(suite, work):
+    for path in signed_runtime_paths(suite, work, groups):
         machine = _machine(path)
         report = verify_strict_macos_signature(path, _inspect, evidence, reports[0] if reports else None)
         for dependency in report['dependencies']:
@@ -344,12 +362,12 @@ def _validate_mutations(suite, work):
             raise ValueError('Incomplete or changed full admission mutation inventory')
 
 
-def write_prepared_manifest(suite, work, originals, host, deferred, deployment_target):
+def write_prepared_manifest(suite, work, originals, host, deferred, deployment_target, groups=False):
     work = canonical_work(work, suite)
     harness = work / 'strict-signing' / SUITES[suite]
     _validate_mutations(suite, work)
     symbols = _symbols(suite, harness)
-    cases = expected_cases(suite, work, symbols)
+    cases = expected_cases(suite, work, symbols, groups)
     if deferred != [case['argv'] for case in cases]:
         raise ValueError('Preparation did not enumerate the complete trusted case inventory')
     # Signature inspection writes only new preparation evidence. Original guards
@@ -357,7 +375,7 @@ def write_prepared_manifest(suite, work, originals, host, deferred, deployment_t
     preservation = json.loads((work / 'strict-signing/original-build-artifacts.json').read_text())
     if preservation.get('unchanged') is not True:
         raise ValueError('Preparation has no completed original-artifact preservation proof')
-    runtime = _strict_runtime_inventory(suite, work, work / 'prepared-signature-evidence')
+    runtime = _strict_runtime_inventory(suite, work, work / 'prepared-signature-evidence', groups)
     commit, sources = _source_identity(suite)
     (work / 'preparation-provenance.json').write_text(json.dumps(
         {'preparation_host': host, 'deployment_target': deployment_target}, indent=2) + '\n')
@@ -383,7 +401,7 @@ def _json_equal(left, right):
     return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
 
 
-def validate_prepared_manifest(path, suite, evidence):
+def validate_prepared_manifest(path, suite, evidence, groups=False):
     path = Path(path).absolute()
     work = canonical_work(path.parent, suite)
     if path != work / 'prepared-manifest.json' or path.is_symlink():
@@ -418,7 +436,7 @@ def validate_prepared_manifest(path, suite, evidence):
         if role != 'platform':
             _machine(work / expected['path'])
     harness = work / 'strict-signing' / SUITES[suite]
-    if not _json_equal(data.get('signed_runtime_inputs'), _strict_runtime_inventory(suite, work, evidence)):
+    if not _json_equal(data.get('signed_runtime_inputs'), _strict_runtime_inventory(suite, work, evidence, groups)):
         raise ValueError('Prepared signed runtime certificate/entitlement/hash mismatch')
     if data.get('host_abi') != _abi_inputs(work, originals, harness):
         raise ValueError('Prepared native Intel host ABI mismatch')
@@ -426,7 +444,7 @@ def validate_prepared_manifest(path, suite, evidence):
     if not _json_equal(data.get('symbol_ranges'), symbols):
         raise ValueError('Prepared released entry symbol range mismatch')
     _validate_mutations(suite, work)
-    cases = expected_cases(suite, work, symbols)
+    cases = expected_cases(suite, work, symbols, groups)
     if not _json_equal(data.get('test_cases'), cases):
         raise ValueError('Prepared test inventory/argv/oracles differ from complete trusted cases')
     return data
@@ -464,20 +482,21 @@ def _execute_case(case, results):
     return {'id': case['id'], 'returncode': child.returncode, 'status': 'passed'}
 
 
-def run_prepared(path, suite):
+def run_prepared(path, suite, groups=False):
     require_native_intel()
     path = Path(path).absolute()
     work = canonical_work(path.parent, suite)
     results = work.parent / (suite + '-results')
     results.mkdir()  # Refuse stale success, existing symlinks and reused outputs.
     report = {'suite': suite, 'target': TARGET, 'status': 'native_execution_failed', 'cases': []}
+    if suite in ('callbacks', 'full'):
+        report['group_callbacks_requested'] = groups
     before_manifest = _sha(path)
     before_inputs = _all_files(work)
     try:
-        data = validate_prepared_manifest(path, suite, results / 'verification-before')
+        data = validate_prepared_manifest(path, suite, results / 'verification-before', groups)
         failures = []
-        # Run every mandatory child, including all eight isolated transitions.
-        for case in expected_cases(suite, work, data['symbol_ranges']):
+        for case in expected_cases(suite, work, data['symbol_ranges'], groups):
             try:
                 report['cases'].append(_execute_case(case, results))
             except (subprocess.SubprocessError, AssertionError, OSError) as error:
@@ -485,7 +504,7 @@ def run_prepared(path, suite):
                 report['cases'].append({'id': case['id'], 'status': 'failed', 'error': str(error)})
         if failures:
             raise AssertionError('Native prepared cases failed:\n' + '\n'.join(failures))
-        validate_prepared_manifest(path, suite, results / 'verification-after')
+        validate_prepared_manifest(path, suite, results / 'verification-after', groups)
         report['status'] = 'native_execution_passed'
     except BaseException as error:
         report['error'] = str(error)

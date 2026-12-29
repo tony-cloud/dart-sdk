@@ -28,6 +28,15 @@
 #include "vm/compiler/jit/compiler.h"
 #endif  // !defined(DART_PRECOMPILED_RUNTIME)
 
+#if defined(DART_PRECOMPILED_RUNTIME) && defined(DART_BYTECODE_INTERPRETER) && \
+    defined(DART_SHOREBIRD_INTERPRETER) &&                                     \
+    ((defined(HOST_ARCH_ARM64) && defined(TARGET_ARCH_ARM64) &&                \
+      !defined(DART_HOST_OS_WINDOWS) && !defined(DART_TARGET_OS_WINDOWS)) ||   \
+     (defined(HOST_ARCH_X64) && defined(TARGET_ARCH_X64) &&                    \
+      defined(DART_HOST_OS_MACOS) && defined(DART_TARGET_OS_MACOS)))
+#define SHOREBIRD_INTERPRETER_FFI 1
+#endif
+
 namespace dart {
 
 static FunctionPtr CreateFfiCallback(Zone* zone,
@@ -60,11 +69,7 @@ static FunctionPtr CreateFfiCallback(Zone* zone,
 
   return compiler::ffi::NativeCallbackFunction(native_sig, target,
                                                exceptional_return, kind);
-#elif defined(DART_PRECOMPILED_RUNTIME) &&                                     \
-    defined(DART_BYTECODE_INTERPRETER) &&                                      \
-    defined(DART_SHOREBIRD_INTERPRETER) && defined(HOST_ARCH_ARM64) &&         \
-    defined(TARGET_ARCH_ARM64) && !defined(DART_HOST_OS_WINDOWS) &&            \
-    !defined(DART_TARGET_OS_WINDOWS)
+#elif defined(SHOREBIRD_INTERPRETER_FFI)
   {
     DartFrameIterator iterator(Thread::Current(),
                                StackFrameIterator::kNoCrossThreadIteration);
@@ -224,6 +229,12 @@ DEFINE_NATIVE_ENTRY(Ffi_createNativeCallableIsolateLocal, 1, 3) {
 }
 
 DEFINE_NATIVE_ENTRY(Ffi_createNativeCallableIsolateGroupBound, 1, 2) {
+  if (!FLAG_experimental_shared_data) {
+    FATAL(
+        "Encountered shared data api when functionality is disabled. "
+        "Pass --experimental-shared-data");
+  }
+
   const auto& trampoline =
       Function::CheckedHandle(zone, arguments->NativeArg0());
   const auto& target = Closure::CheckedHandle(zone, arguments->NativeArgAt(1));
@@ -264,10 +275,7 @@ static ObjectPtr LoadStoreAbiSpecificInt(Zone* zone,
                                          bool is_load,
                                          bool at_index) {
 #if (defined(DART_DYNAMIC_MODULES) && !defined(DART_PRECOMPILED_RUNTIME)) || \
-    (defined(DART_PRECOMPILED_RUNTIME) &&                                   \
-     defined(DART_SHOREBIRD_INTERPRETER) && defined(HOST_ARCH_ARM64) &&     \
-     defined(TARGET_ARCH_ARM64) && !defined(DART_HOST_OS_WINDOWS) &&        \
-     !defined(DART_TARGET_OS_WINDOWS))
+    defined(SHOREBIRD_INTERPRETER_FFI)
   const auto& type_args =
       TypeArguments::Handle(zone, arguments->NativeTypeArgs());
   const auto& base = Instance::CheckedHandle(zone, arguments->NativeArgAt(0));

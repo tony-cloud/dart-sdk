@@ -1274,12 +1274,6 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
   }
 
   @override
-  void visitAssignmentExpression(AssignmentExpression node) {
-    _runSubscriptions(node, _registry._forAssignmentExpression);
-    node.visitChildren2(this);
-  }
-
-  @override
   void visitAwaitExpression(AwaitExpression node) {
     _runSubscriptions(node, _registry._forAwaitExpression);
     node.visitChildren2(this);
@@ -1328,6 +1322,13 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
     node.visitChildren2(this);
   }
 
+  @experimental
+  @override
+  void visitCallInvocation(CallInvocation node) {
+    _runSubscriptions(node, _registry._forCallInvocation);
+    node.visitChildren2(this);
+  }
+
   @override
   void visitCascadeExpression(CascadeExpression node) {
     _runSubscriptions(node, _registry._forCascadeExpression);
@@ -1345,6 +1346,13 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
   @override
   void visitCascadeIndexExpression(CascadeIndexExpression node) {
     _runSubscriptions(node, _registry._forCascadeIndexExpression);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitCascadeMethodInvocation(CascadeMethodInvocation node) {
+    _runSubscriptions(node, _registry._forCascadeMethodInvocation);
     node.visitChildren2(this);
   }
 
@@ -1423,6 +1431,13 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
   @override
   void visitCommentReference(CommentReference node) {
     _runSubscriptions(node, _registry._forCommentReference);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitCommentReferenceComponent(CommentReferenceComponent node) {
+    _runSubscriptions(node, _registry._forCommentReferenceComponent);
     node.visitChildren2(this);
   }
 
@@ -1541,23 +1556,26 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
     node.visitChildren2(this);
   }
 
+  @experimental
   @override
-  void visitDotShorthandConstructorInvocation(
-    DotShorthandConstructorInvocation node,
+  void visitDotShorthandConstructorInvocation2(
+    DotShorthandConstructorInvocation2 node,
   ) {
-    _runSubscriptions(node, _registry._forDotShorthandConstructorInvocation);
+    _runSubscriptions(node, _registry._forDotShorthandConstructorInvocation2);
     node.visitChildren2(this);
   }
 
+  @experimental
   @override
-  void visitDotShorthandInvocation(DotShorthandInvocation node) {
-    _runSubscriptions(node, _registry._forDotShorthandInvocation);
+  void visitDotShorthandMethodInvocation(DotShorthandMethodInvocation node) {
+    _runSubscriptions(node, _registry._forDotShorthandMethodInvocation);
     node.visitChildren2(this);
   }
 
+  @experimental
   @override
-  void visitDotShorthandPropertyAccess(DotShorthandPropertyAccess node) {
-    _runSubscriptions(node, _registry._forDotShorthandPropertyAccess);
+  void visitDotShorthandNameExpression(DotShorthandNameExpression node) {
+    _runSubscriptions(node, _registry._forDotShorthandNameExpression);
     node.visitChildren2(this);
   }
 
@@ -1651,9 +1669,10 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
     node.visitChildren2(this);
   }
 
+  @experimental
   @override
-  void visitExtensionOverride(ExtensionOverride node) {
-    _runSubscriptions(node, _registry._forExtensionOverride);
+  void visitExtensionOverride2(ExtensionOverride2 node) {
+    _runSubscriptions(node, _registry._forExtensionOverride2);
     node.visitChildren2(this);
   }
 
@@ -1753,15 +1772,10 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
     node.visitChildren2(this);
   }
 
+  @experimental
   @override
-  void visitFunctionExpressionInvocation(FunctionExpressionInvocation node) {
-    _runSubscriptions(node, _registry._forFunctionExpressionInvocation);
-    node.visitChildren2(this);
-  }
-
-  @override
-  void visitFunctionReference(FunctionReference node) {
-    _runSubscriptions(node, _registry._forFunctionReference);
+  void visitFunctionInstantiation(FunctionInstantiation node) {
+    _runSubscriptions(node, _registry._forFunctionInstantiation);
     node.visitChildren2(this);
   }
 
@@ -1842,15 +1856,48 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
     node.visitChildren2(this);
   }
 
+  @experimental
   @override
-  void visitImplicitCallReference(ImplicitCallReference node) {
-    _runSubscriptions(node, _registry._forImplicitCallReference);
+  void visitImplicitCallTearOff(ImplicitCallTearOff node) {
+    _runSubscriptions(node, _registry._forImplicitCallTearOff);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitImplicitFunctionInstantiation(ImplicitFunctionInstantiation node) {
+    _runSubscriptions(node, _registry._forImplicitFunctionInstantiation);
     node.visitChildren2(this);
   }
 
   @override
   void visitImportDirective(ImportDirective node) {
     _runSubscriptions(node, _registry._forImportDirective);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitImportPrefixedAssignmentTarget(
+    ImportPrefixedAssignmentTarget node,
+  ) {
+    _runSubscriptions(node, _registry._forImportPrefixedAssignmentTarget);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitImportPrefixedFunctionInvocation(
+    ImportPrefixedFunctionInvocation node,
+  ) {
+    _runSubscriptions(node, _registry._forImportPrefixedFunctionInvocation);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitImportPrefixedNameExpression(ImportPrefixedNameExpression node) {
+    _runSubscriptions(node, _registry._forImportPrefixedNameExpression);
     node.visitChildren2(this);
   }
 
@@ -1862,21 +1909,10 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
 
   @experimental
   @override
-  void visitIndexAssignmentTarget(IndexAssignmentTarget node) {
-    _runSubscriptions(node, _registry._forIndexAssignmentTarget);
-    node.visitChildren2(this);
-  }
-
-  @override
-  void visitIndexExpression(IndexExpression node) {
-    _runSubscriptions(node, _registry._forIndexExpression);
-    node.visitChildren2(this);
-  }
-
-  @experimental
-  @override
-  void visitIndexExpression2(IndexExpression2 node) {
-    _runSubscriptions(node, _registry._forIndexExpression2);
+  void visitIncrementOrDecrementExpression(
+    IncrementOrDecrementExpression node,
+  ) {
+    _runSubscriptions(node, _registry._forIncrementOrDecrementExpression);
     node.visitChildren2(this);
   }
 
@@ -1904,6 +1940,41 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
     InvalidExpressionAssignmentTarget node,
   ) {
     _runSubscriptions(node, _registry._forInvalidExpressionAssignmentTarget);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitInvalidExtensionOverrideAssignmentTarget(
+    InvalidExtensionOverrideAssignmentTarget node,
+  ) {
+    _runSubscriptions(
+      node,
+      _registry._forInvalidExtensionOverrideAssignmentTarget,
+    );
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitInvalidExtensionOverrideExpression(
+    InvalidExtensionOverrideExpression node,
+  ) {
+    _runSubscriptions(node, _registry._forInvalidExtensionOverrideExpression);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitInvalidSuperAssignmentTarget(InvalidSuperAssignmentTarget node) {
+    _runSubscriptions(node, _registry._forInvalidSuperAssignmentTarget);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitInvalidSuperExpression(InvalidSuperExpression node) {
+    _runSubscriptions(node, _registry._forInvalidSuperExpression);
     node.visitChildren2(this);
   }
 
@@ -2014,12 +2085,6 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
   }
 
   @override
-  void visitMethodInvocation(MethodInvocation node) {
-    _runSubscriptions(node, _registry._forMethodInvocation);
-    node.visitChildren2(this);
-  }
-
-  @override
   void visitMixinDeclaration(MixinDeclaration node) {
     _runSubscriptions(node, _registry._forMixinDeclaration);
     node.visitChildren2(this);
@@ -2117,6 +2182,76 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
     node.visitChildren2(this);
   }
 
+  @experimental
+  @override
+  void visitParsedCascadeName(ParsedCascadeName node) {
+    _runSubscriptions(node, _registry._forParsedCascadeName);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitParsedDotShorthandExpression(ParsedDotShorthandExpression node) {
+    _runSubscriptions(node, _registry._forParsedDotShorthandExpression);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitParsedDotShorthandName(ParsedDotShorthandName node) {
+    _runSubscriptions(node, _registry._forParsedDotShorthandName);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitParsedNameAccess(ParsedNameAccess node) {
+    _runSubscriptions(node, _registry._forParsedNameAccess);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitParsedNameAccessAssignmentTarget(
+    ParsedNameAccessAssignmentTarget node,
+  ) {
+    _runSubscriptions(node, _registry._forParsedNameAccessAssignmentTarget);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitParsedTypeArguments(ParsedTypeArguments node) {
+    _runSubscriptions(node, _registry._forParsedTypeArguments);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitParsedUnqualifiedName(ParsedUnqualifiedName node) {
+    _runSubscriptions(node, _registry._forParsedUnqualifiedName);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitParsedUnqualifiedNameAssignmentTarget(
+    ParsedUnqualifiedNameAssignmentTarget node,
+  ) {
+    _runSubscriptions(
+      node,
+      _registry._forParsedUnqualifiedNameAssignmentTarget,
+    );
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitParsedValueArguments(ParsedValueArguments node) {
+    _runSubscriptions(node, _registry._forParsedValueArguments);
+    node.visitChildren2(this);
+  }
+
   @override
   void visitPartDirective(PartDirective node) {
     _runSubscriptions(node, _registry._forPartDirective);
@@ -2161,40 +2296,6 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
     node.visitChildren2(this);
   }
 
-  @experimental
-  @override
-  void visitPostfixDecrement(PostfixDecrement node) {
-    _runSubscriptions(node, _registry._forPostfixDecrement);
-    node.visitChildren2(this);
-  }
-
-  @experimental
-  @override
-  void visitPostfixIncrement(PostfixIncrement node) {
-    _runSubscriptions(node, _registry._forPostfixIncrement);
-    node.visitChildren2(this);
-  }
-
-  @experimental
-  @override
-  void visitPrefixDecrement(PrefixDecrement node) {
-    _runSubscriptions(node, _registry._forPrefixDecrement);
-    node.visitChildren2(this);
-  }
-
-  @override
-  void visitPrefixedIdentifier(PrefixedIdentifier node) {
-    _runSubscriptions(node, _registry._forPrefixedIdentifier);
-    node.visitChildren2(this);
-  }
-
-  @experimental
-  @override
-  void visitPrefixIncrement(PrefixIncrement node) {
-    _runSubscriptions(node, _registry._forPrefixIncrement);
-    node.visitChildren2(this);
-  }
-
   @override
   void visitPrimaryConstructorBody(PrimaryConstructorBody node) {
     _runSubscriptions(node, _registry._forPrimaryConstructorBody);
@@ -2213,9 +2314,24 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
     node.visitChildren2(this);
   }
 
+  @experimental
   @override
-  void visitPropertyAccess(PropertyAccess node) {
-    _runSubscriptions(node, _registry._forPropertyAccess);
+  void visitReceiverIndexAssignmentTarget(ReceiverIndexAssignmentTarget node) {
+    _runSubscriptions(node, _registry._forReceiverIndexAssignmentTarget);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitReceiverIndexExpression(ReceiverIndexExpression node) {
+    _runSubscriptions(node, _registry._forReceiverIndexExpression);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitReceiverMethodInvocation(ReceiverMethodInvocation node) {
+    _runSubscriptions(node, _registry._forReceiverMethodInvocation);
     node.visitChildren2(this);
   }
 
@@ -2347,12 +2463,6 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
   }
 
   @override
-  void visitSimpleIdentifier(SimpleIdentifier node) {
-    _runSubscriptions(node, _registry._forSimpleIdentifier);
-    node.visitChildren2(this);
-  }
-
-  @override
   void visitSimpleStringLiteral(SimpleStringLiteral node) {
     _runSubscriptions(node, _registry._forSimpleStringLiteral);
     node.visitChildren2(this);
@@ -2361,6 +2471,13 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
   @override
   void visitSpreadElement(SpreadElement node) {
     _runSubscriptions(node, _registry._forSpreadElement);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitStaticQualifier(StaticQualifier node) {
+    _runSubscriptions(node, _registry._forStaticQualifier);
     node.visitChildren2(this);
   }
 
@@ -2377,14 +2494,15 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
   }
 
   @override
-  void visitSuperExpression(SuperExpression node) {
-    _runSubscriptions(node, _registry._forSuperExpression);
+  void visitSuperFormalParameter(SuperFormalParameter node) {
+    _runSubscriptions(node, _registry._forSuperFormalParameter);
     node.visitChildren2(this);
   }
 
+  @experimental
   @override
-  void visitSuperFormalParameter(SuperFormalParameter node) {
-    _runSubscriptions(node, _registry._forSuperFormalParameter);
+  void visitSuperReference(SuperReference node) {
+    _runSubscriptions(node, _registry._forSuperReference);
     node.visitChildren2(this);
   }
 
@@ -2494,10 +2612,24 @@ class AnalysisRuleVisitor2 implements AstVisitor2<void> {
 
   @experimental
   @override
+  void visitUnqualifiedFunctionInvocation(UnqualifiedFunctionInvocation node) {
+    _runSubscriptions(node, _registry._forUnqualifiedFunctionInvocation);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
   void visitUnqualifiedNameAssignmentTarget(
     UnqualifiedNameAssignmentTarget node,
   ) {
     _runSubscriptions(node, _registry._forUnqualifiedNameAssignmentTarget);
+    node.visitChildren2(this);
+  }
+
+  @experimental
+  @override
+  void visitUnqualifiedNameExpression(UnqualifiedNameExpression node) {
+    _runSubscriptions(node, _registry._forUnqualifiedNameExpression);
     node.visitChildren2(this);
   }
 
@@ -4378,9 +4510,6 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   final List<_Subscription2<AssignedVariablePattern>>
   _forAssignedVariablePattern = [];
 
-  final List<_Subscription2<AssignmentExpression>> _forAssignmentExpression =
-      [];
-
   final List<_Subscription2<AwaitExpression>> _forAwaitExpression = [];
 
   final List<_Subscription2<BinaryOperatorInvocation>>
@@ -4398,6 +4527,8 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
 
   final List<_Subscription2<BreakStatement>> _forBreakStatement = [];
 
+  final List<_Subscription2<CallInvocation>> _forCallInvocation = [];
+
   final List<_Subscription2<CascadeExpression>> _forCascadeExpression = [];
 
   final List<_Subscription2<CascadeIndexAssignmentTarget>>
@@ -4405,6 +4536,9 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
 
   final List<_Subscription2<CascadeIndexExpression>>
   _forCascadeIndexExpression = [];
+
+  final List<_Subscription2<CascadeMethodInvocation>>
+  _forCascadeMethodInvocation = [];
 
   final List<_Subscription2<CascadePropertyAssignmentTarget>>
   _forCascadePropertyAssignmentTarget = [];
@@ -4430,6 +4564,9 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   final List<_Subscription2<CombinatorName>> _forCombinatorName = [];
 
   final List<_Subscription2<Comment>> _forComment = [];
+
+  final List<_Subscription2<CommentReferenceComponent>>
+  _forCommentReferenceComponent = [];
 
   final List<_Subscription2<CommentReference>> _forCommentReference = [];
 
@@ -4477,14 +4614,14 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
 
   final List<_Subscription2<DoStatement>> _forDoStatement = [];
 
-  final List<_Subscription2<DotShorthandConstructorInvocation>>
-  _forDotShorthandConstructorInvocation = [];
+  final List<_Subscription2<DotShorthandConstructorInvocation2>>
+  _forDotShorthandConstructorInvocation2 = [];
 
-  final List<_Subscription2<DotShorthandInvocation>>
-  _forDotShorthandInvocation = [];
+  final List<_Subscription2<DotShorthandMethodInvocation>>
+  _forDotShorthandMethodInvocation = [];
 
-  final List<_Subscription2<DotShorthandPropertyAccess>>
-  _forDotShorthandPropertyAccess = [];
+  final List<_Subscription2<DotShorthandNameExpression>>
+  _forDotShorthandNameExpression = [];
 
   final List<_Subscription2<DottedName>> _forDottedName = [];
 
@@ -4520,7 +4657,7 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
 
   final List<_Subscription2<ExtensionOnClause>> _forExtensionOnClause = [];
 
-  final List<_Subscription2<ExtensionOverride>> _forExtensionOverride = [];
+  final List<_Subscription2<ExtensionOverride2>> _forExtensionOverride2 = [];
 
   final List<_Subscription2<ExtensionTypeDeclaration>>
   _forExtensionTypeDeclaration = [];
@@ -4563,10 +4700,8 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
 
   final List<_Subscription2<FunctionExpression>> _forFunctionExpression = [];
 
-  final List<_Subscription2<FunctionExpressionInvocation>>
-  _forFunctionExpressionInvocation = [];
-
-  final List<_Subscription2<FunctionReference>> _forFunctionReference = [];
+  final List<_Subscription2<FunctionInstantiation>> _forFunctionInstantiation =
+      [];
 
   final List<_Subscription2<FunctionTypeAlias>> _forFunctionTypeAlias = [];
 
@@ -4593,20 +4728,27 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
 
   final List<_Subscription2<ImplementsClause>> _forImplementsClause = [];
 
-  final List<_Subscription2<ImplicitCallReference>> _forImplicitCallReference =
-      [];
+  final List<_Subscription2<ImplicitCallTearOff>> _forImplicitCallTearOff = [];
+
+  final List<_Subscription2<ImplicitFunctionInstantiation>>
+  _forImplicitFunctionInstantiation = [];
 
   final List<_Subscription2<ImportDirective>> _forImportDirective = [];
+
+  final List<_Subscription2<ImportPrefixedAssignmentTarget>>
+  _forImportPrefixedAssignmentTarget = [];
+
+  final List<_Subscription2<ImportPrefixedFunctionInvocation>>
+  _forImportPrefixedFunctionInvocation = [];
+
+  final List<_Subscription2<ImportPrefixedNameExpression>>
+  _forImportPrefixedNameExpression = [];
 
   final List<_Subscription2<ImportPrefixReference>> _forImportPrefixReference =
       [];
 
-  final List<_Subscription2<IndexAssignmentTarget>> _forIndexAssignmentTarget =
-      [];
-
-  final List<_Subscription2<IndexExpression2>> _forIndexExpression2 = [];
-
-  final List<_Subscription2<IndexExpression>> _forIndexExpression = [];
+  final List<_Subscription2<IncrementOrDecrementExpression>>
+  _forIncrementOrDecrementExpression = [];
 
   final List<_Subscription2<IntegerLiteral>> _forIntegerLiteral = [];
 
@@ -4617,6 +4759,18 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
 
   final List<_Subscription2<InvalidExpressionAssignmentTarget>>
   _forInvalidExpressionAssignmentTarget = [];
+
+  final List<_Subscription2<InvalidExtensionOverrideAssignmentTarget>>
+  _forInvalidExtensionOverrideAssignmentTarget = [];
+
+  final List<_Subscription2<InvalidExtensionOverrideExpression>>
+  _forInvalidExtensionOverrideExpression = [];
+
+  final List<_Subscription2<InvalidSuperAssignmentTarget>>
+  _forInvalidSuperAssignmentTarget = [];
+
+  final List<_Subscription2<InvalidSuperExpression>>
+  _forInvalidSuperExpression = [];
 
   final List<_Subscription2<IsExpression>> _forIsExpression = [];
 
@@ -4651,8 +4805,6 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   final List<_Subscription2<MethodDeclaration2>> _forMethodDeclaration2 = [];
 
   final List<_Subscription2<MethodDeclaration>> _forMethodDeclaration = [];
-
-  final List<_Subscription2<MethodInvocation>> _forMethodInvocation = [];
 
   final List<_Subscription2<MixinDeclaration>> _forMixinDeclaration = [];
 
@@ -4690,6 +4842,30 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   final List<_Subscription2<ParenthesizedPattern>> _forParenthesizedPattern =
       [];
 
+  final List<_Subscription2<ParsedCascadeName>> _forParsedCascadeName = [];
+
+  final List<_Subscription2<ParsedDotShorthandExpression>>
+  _forParsedDotShorthandExpression = [];
+
+  final List<_Subscription2<ParsedDotShorthandName>>
+  _forParsedDotShorthandName = [];
+
+  final List<_Subscription2<ParsedNameAccessAssignmentTarget>>
+  _forParsedNameAccessAssignmentTarget = [];
+
+  final List<_Subscription2<ParsedNameAccess>> _forParsedNameAccess = [];
+
+  final List<_Subscription2<ParsedTypeArguments>> _forParsedTypeArguments = [];
+
+  final List<_Subscription2<ParsedUnqualifiedNameAssignmentTarget>>
+  _forParsedUnqualifiedNameAssignmentTarget = [];
+
+  final List<_Subscription2<ParsedUnqualifiedName>> _forParsedUnqualifiedName =
+      [];
+
+  final List<_Subscription2<ParsedValueArguments>> _forParsedValueArguments =
+      [];
+
   final List<_Subscription2<PartDirective>> _forPartDirective = [];
 
   final List<_Subscription2<PartOfDirective>> _forPartOfDirective = [];
@@ -4706,16 +4882,6 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   final List<_Subscription2<PatternVariableDeclarationStatement>>
   _forPatternVariableDeclarationStatement = [];
 
-  final List<_Subscription2<PostfixDecrement>> _forPostfixDecrement = [];
-
-  final List<_Subscription2<PostfixIncrement>> _forPostfixIncrement = [];
-
-  final List<_Subscription2<PrefixDecrement>> _forPrefixDecrement = [];
-
-  final List<_Subscription2<PrefixedIdentifier>> _forPrefixedIdentifier = [];
-
-  final List<_Subscription2<PrefixIncrement>> _forPrefixIncrement = [];
-
   final List<_Subscription2<PrimaryConstructorBody>>
   _forPrimaryConstructorBody = [];
 
@@ -4725,7 +4891,14 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   final List<_Subscription2<PrimaryConstructorName>>
   _forPrimaryConstructorName = [];
 
-  final List<_Subscription2<PropertyAccess>> _forPropertyAccess = [];
+  final List<_Subscription2<ReceiverIndexAssignmentTarget>>
+  _forReceiverIndexAssignmentTarget = [];
+
+  final List<_Subscription2<ReceiverIndexExpression>>
+  _forReceiverIndexExpression = [];
+
+  final List<_Subscription2<ReceiverMethodInvocation>>
+  _forReceiverMethodInvocation = [];
 
   final List<_Subscription2<ReceiverPropertyAssignmentTarget>>
   _forReceiverPropertyAssignmentTarget = [];
@@ -4774,21 +4947,21 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
 
   final List<_Subscription2<ShowCombinator>> _forShowCombinator = [];
 
-  final List<_Subscription2<SimpleIdentifier>> _forSimpleIdentifier = [];
-
   final List<_Subscription2<SimpleStringLiteral>> _forSimpleStringLiteral = [];
 
   final List<_Subscription2<SpreadElement>> _forSpreadElement = [];
+
+  final List<_Subscription2<StaticQualifier>> _forStaticQualifier = [];
 
   final List<_Subscription2<StringInterpolation>> _forStringInterpolation = [];
 
   final List<_Subscription2<SuperConstructorInvocation>>
   _forSuperConstructorInvocation = [];
 
-  final List<_Subscription2<SuperExpression>> _forSuperExpression = [];
-
   final List<_Subscription2<SuperFormalParameter>> _forSuperFormalParameter =
       [];
+
+  final List<_Subscription2<SuperReference>> _forSuperReference = [];
 
   final List<_Subscription2<SwitchCase>> _forSwitchCase = [];
 
@@ -4828,8 +5001,14 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   final List<_Subscription2<UnaryOperatorInvocation>>
   _forUnaryOperatorInvocation = [];
 
+  final List<_Subscription2<UnqualifiedFunctionInvocation>>
+  _forUnqualifiedFunctionInvocation = [];
+
   final List<_Subscription2<UnqualifiedNameAssignmentTarget>>
   _forUnqualifiedNameAssignmentTarget = [];
+
+  final List<_Subscription2<UnqualifiedNameExpression>>
+  _forUnqualifiedNameExpression = [];
 
   final List<_Subscription2<VariableDeclaration>> _forVariableDeclaration = [];
 
@@ -4930,14 +5109,6 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   }
 
   @override
-  void addAssignmentExpression(AbstractAnalysisRule rule, AstVisitor2 visitor) {
-    _hasNodeProcessors = true;
-    _forAssignmentExpression.add(
-      _Subscription2(rule, visitor, _getTimer(rule)),
-    );
-  }
-
-  @override
   void addAwaitExpression(AbstractAnalysisRule rule, AstVisitor2 visitor) {
     _hasNodeProcessors = true;
     _forAwaitExpression.add(_Subscription2(rule, visitor, _getTimer(rule)));
@@ -4991,6 +5162,12 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   }
 
   @override
+  void addCallInvocation(AbstractAnalysisRule rule, AstVisitor2 visitor) {
+    _hasNodeProcessors = true;
+    _forCallInvocation.add(_Subscription2(rule, visitor, _getTimer(rule)));
+  }
+
+  @override
   void addCascadeExpression(AbstractAnalysisRule rule, AstVisitor2 visitor) {
     _hasNodeProcessors = true;
     _forCascadeExpression.add(_Subscription2(rule, visitor, _getTimer(rule)));
@@ -5014,6 +5191,17 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   ) {
     _hasNodeProcessors = true;
     _forCascadeIndexExpression.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addCascadeMethodInvocation(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forCascadeMethodInvocation.add(
       _Subscription2(rule, visitor, _getTimer(rule)),
     );
   }
@@ -5100,6 +5288,17 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   void addCommentReference(AbstractAnalysisRule rule, AstVisitor2 visitor) {
     _hasNodeProcessors = true;
     _forCommentReference.add(_Subscription2(rule, visitor, _getTimer(rule)));
+  }
+
+  @override
+  void addCommentReferenceComponent(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forCommentReferenceComponent.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
   }
 
   @override
@@ -5251,34 +5450,34 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   }
 
   @override
-  void addDotShorthandConstructorInvocation(
+  void addDotShorthandConstructorInvocation2(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
   ) {
     _hasNodeProcessors = true;
-    _forDotShorthandConstructorInvocation.add(
+    _forDotShorthandConstructorInvocation2.add(
       _Subscription2(rule, visitor, _getTimer(rule)),
     );
   }
 
   @override
-  void addDotShorthandInvocation(
+  void addDotShorthandMethodInvocation(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
   ) {
     _hasNodeProcessors = true;
-    _forDotShorthandInvocation.add(
+    _forDotShorthandMethodInvocation.add(
       _Subscription2(rule, visitor, _getTimer(rule)),
     );
   }
 
   @override
-  void addDotShorthandPropertyAccess(
+  void addDotShorthandNameExpression(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
   ) {
     _hasNodeProcessors = true;
-    _forDotShorthandPropertyAccess.add(
+    _forDotShorthandNameExpression.add(
       _Subscription2(rule, visitor, _getTimer(rule)),
     );
   }
@@ -5391,9 +5590,9 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   }
 
   @override
-  void addExtensionOverride(AbstractAnalysisRule rule, AstVisitor2 visitor) {
+  void addExtensionOverride2(AbstractAnalysisRule rule, AstVisitor2 visitor) {
     _hasNodeProcessors = true;
-    _forExtensionOverride.add(_Subscription2(rule, visitor, _getTimer(rule)));
+    _forExtensionOverride2.add(_Subscription2(rule, visitor, _getTimer(rule)));
   }
 
   @override
@@ -5535,20 +5734,14 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   }
 
   @override
-  void addFunctionExpressionInvocation(
+  void addFunctionInstantiation(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
   ) {
     _hasNodeProcessors = true;
-    _forFunctionExpressionInvocation.add(
+    _forFunctionInstantiation.add(
       _Subscription2(rule, visitor, _getTimer(rule)),
     );
-  }
-
-  @override
-  void addFunctionReference(AbstractAnalysisRule rule, AstVisitor2 visitor) {
-    _hasNodeProcessors = true;
-    _forFunctionReference.add(_Subscription2(rule, visitor, _getTimer(rule)));
   }
 
   @override
@@ -5629,12 +5822,18 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   }
 
   @override
-  void addImplicitCallReference(
+  void addImplicitCallTearOff(AbstractAnalysisRule rule, AstVisitor2 visitor) {
+    _hasNodeProcessors = true;
+    _forImplicitCallTearOff.add(_Subscription2(rule, visitor, _getTimer(rule)));
+  }
+
+  @override
+  void addImplicitFunctionInstantiation(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
   ) {
     _hasNodeProcessors = true;
-    _forImplicitCallReference.add(
+    _forImplicitFunctionInstantiation.add(
       _Subscription2(rule, visitor, _getTimer(rule)),
     );
   }
@@ -5643,6 +5842,39 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   void addImportDirective(AbstractAnalysisRule rule, AstVisitor2 visitor) {
     _hasNodeProcessors = true;
     _forImportDirective.add(_Subscription2(rule, visitor, _getTimer(rule)));
+  }
+
+  @override
+  void addImportPrefixedAssignmentTarget(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forImportPrefixedAssignmentTarget.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addImportPrefixedFunctionInvocation(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forImportPrefixedFunctionInvocation.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addImportPrefixedNameExpression(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forImportPrefixedNameExpression.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
   }
 
   @override
@@ -5657,26 +5889,14 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   }
 
   @override
-  void addIndexAssignmentTarget(
+  void addIncrementOrDecrementExpression(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
   ) {
     _hasNodeProcessors = true;
-    _forIndexAssignmentTarget.add(
+    _forIncrementOrDecrementExpression.add(
       _Subscription2(rule, visitor, _getTimer(rule)),
     );
-  }
-
-  @override
-  void addIndexExpression(AbstractAnalysisRule rule, AstVisitor2 visitor) {
-    _hasNodeProcessors = true;
-    _forIndexExpression.add(_Subscription2(rule, visitor, _getTimer(rule)));
-  }
-
-  @override
-  void addIndexExpression2(AbstractAnalysisRule rule, AstVisitor2 visitor) {
-    _hasNodeProcessors = true;
-    _forIndexExpression2.add(_Subscription2(rule, visitor, _getTimer(rule)));
   }
 
   @override
@@ -5709,6 +5929,50 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   ) {
     _hasNodeProcessors = true;
     _forInvalidExpressionAssignmentTarget.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addInvalidExtensionOverrideAssignmentTarget(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forInvalidExtensionOverrideAssignmentTarget.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addInvalidExtensionOverrideExpression(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forInvalidExtensionOverrideExpression.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addInvalidSuperAssignmentTarget(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forInvalidSuperAssignmentTarget.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addInvalidSuperExpression(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forInvalidSuperExpression.add(
       _Subscription2(rule, visitor, _getTimer(rule)),
     );
   }
@@ -5813,12 +6077,6 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   void addMethodDeclaration2(AbstractAnalysisRule rule, AstVisitor2 visitor) {
     _hasNodeProcessors = true;
     _forMethodDeclaration2.add(_Subscription2(rule, visitor, _getTimer(rule)));
-  }
-
-  @override
-  void addMethodInvocation(AbstractAnalysisRule rule, AstVisitor2 visitor) {
-    _hasNodeProcessors = true;
-    _forMethodInvocation.add(_Subscription2(rule, visitor, _getTimer(rule)));
   }
 
   @override
@@ -5935,6 +6193,87 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   }
 
   @override
+  void addParsedCascadeName(AbstractAnalysisRule rule, AstVisitor2 visitor) {
+    _hasNodeProcessors = true;
+    _forParsedCascadeName.add(_Subscription2(rule, visitor, _getTimer(rule)));
+  }
+
+  @override
+  void addParsedDotShorthandExpression(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forParsedDotShorthandExpression.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addParsedDotShorthandName(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forParsedDotShorthandName.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addParsedNameAccess(AbstractAnalysisRule rule, AstVisitor2 visitor) {
+    _hasNodeProcessors = true;
+    _forParsedNameAccess.add(_Subscription2(rule, visitor, _getTimer(rule)));
+  }
+
+  @override
+  void addParsedNameAccessAssignmentTarget(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forParsedNameAccessAssignmentTarget.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addParsedTypeArguments(AbstractAnalysisRule rule, AstVisitor2 visitor) {
+    _hasNodeProcessors = true;
+    _forParsedTypeArguments.add(_Subscription2(rule, visitor, _getTimer(rule)));
+  }
+
+  @override
+  void addParsedUnqualifiedName(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forParsedUnqualifiedName.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addParsedUnqualifiedNameAssignmentTarget(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forParsedUnqualifiedNameAssignmentTarget.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addParsedValueArguments(AbstractAnalysisRule rule, AstVisitor2 visitor) {
+    _hasNodeProcessors = true;
+    _forParsedValueArguments.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
   void addPartDirective(AbstractAnalysisRule rule, AstVisitor2 visitor) {
     _hasNodeProcessors = true;
     _forPartDirective.add(_Subscription2(rule, visitor, _getTimer(rule)));
@@ -5987,36 +6326,6 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   }
 
   @override
-  void addPostfixDecrement(AbstractAnalysisRule rule, AstVisitor2 visitor) {
-    _hasNodeProcessors = true;
-    _forPostfixDecrement.add(_Subscription2(rule, visitor, _getTimer(rule)));
-  }
-
-  @override
-  void addPostfixIncrement(AbstractAnalysisRule rule, AstVisitor2 visitor) {
-    _hasNodeProcessors = true;
-    _forPostfixIncrement.add(_Subscription2(rule, visitor, _getTimer(rule)));
-  }
-
-  @override
-  void addPrefixDecrement(AbstractAnalysisRule rule, AstVisitor2 visitor) {
-    _hasNodeProcessors = true;
-    _forPrefixDecrement.add(_Subscription2(rule, visitor, _getTimer(rule)));
-  }
-
-  @override
-  void addPrefixedIdentifier(AbstractAnalysisRule rule, AstVisitor2 visitor) {
-    _hasNodeProcessors = true;
-    _forPrefixedIdentifier.add(_Subscription2(rule, visitor, _getTimer(rule)));
-  }
-
-  @override
-  void addPrefixIncrement(AbstractAnalysisRule rule, AstVisitor2 visitor) {
-    _hasNodeProcessors = true;
-    _forPrefixIncrement.add(_Subscription2(rule, visitor, _getTimer(rule)));
-  }
-
-  @override
   void addPrimaryConstructorBody(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
@@ -6050,9 +6359,36 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   }
 
   @override
-  void addPropertyAccess(AbstractAnalysisRule rule, AstVisitor2 visitor) {
+  void addReceiverIndexAssignmentTarget(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
     _hasNodeProcessors = true;
-    _forPropertyAccess.add(_Subscription2(rule, visitor, _getTimer(rule)));
+    _forReceiverIndexAssignmentTarget.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addReceiverIndexExpression(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forReceiverIndexExpression.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addReceiverMethodInvocation(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forReceiverMethodInvocation.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
   }
 
   @override
@@ -6212,12 +6548,6 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   }
 
   @override
-  void addSimpleIdentifier(AbstractAnalysisRule rule, AstVisitor2 visitor) {
-    _hasNodeProcessors = true;
-    _forSimpleIdentifier.add(_Subscription2(rule, visitor, _getTimer(rule)));
-  }
-
-  @override
   void addSimpleStringLiteral(AbstractAnalysisRule rule, AstVisitor2 visitor) {
     _hasNodeProcessors = true;
     _forSimpleStringLiteral.add(_Subscription2(rule, visitor, _getTimer(rule)));
@@ -6227,6 +6557,12 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   void addSpreadElement(AbstractAnalysisRule rule, AstVisitor2 visitor) {
     _hasNodeProcessors = true;
     _forSpreadElement.add(_Subscription2(rule, visitor, _getTimer(rule)));
+  }
+
+  @override
+  void addStaticQualifier(AbstractAnalysisRule rule, AstVisitor2 visitor) {
+    _hasNodeProcessors = true;
+    _forStaticQualifier.add(_Subscription2(rule, visitor, _getTimer(rule)));
   }
 
   @override
@@ -6247,17 +6583,17 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   }
 
   @override
-  void addSuperExpression(AbstractAnalysisRule rule, AstVisitor2 visitor) {
-    _hasNodeProcessors = true;
-    _forSuperExpression.add(_Subscription2(rule, visitor, _getTimer(rule)));
-  }
-
-  @override
   void addSuperFormalParameter(AbstractAnalysisRule rule, AstVisitor2 visitor) {
     _hasNodeProcessors = true;
     _forSuperFormalParameter.add(
       _Subscription2(rule, visitor, _getTimer(rule)),
     );
+  }
+
+  @override
+  void addSuperReference(AbstractAnalysisRule rule, AstVisitor2 visitor) {
+    _hasNodeProcessors = true;
+    _forSuperReference.add(_Subscription2(rule, visitor, _getTimer(rule)));
   }
 
   @override
@@ -6380,12 +6716,34 @@ class RuleVisitorRegistryImpl2 implements RuleVisitorRegistry2 {
   }
 
   @override
+  void addUnqualifiedFunctionInvocation(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forUnqualifiedFunctionInvocation.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
   void addUnqualifiedNameAssignmentTarget(
     AbstractAnalysisRule rule,
     AstVisitor2 visitor,
   ) {
     _hasNodeProcessors = true;
     _forUnqualifiedNameAssignmentTarget.add(
+      _Subscription2(rule, visitor, _getTimer(rule)),
+    );
+  }
+
+  @override
+  void addUnqualifiedNameExpression(
+    AbstractAnalysisRule rule,
+    AstVisitor2 visitor,
+  ) {
+    _hasNodeProcessors = true;
+    _forUnqualifiedNameExpression.add(
       _Subscription2(rule, visitor, _getTimer(rule)),
     );
   }

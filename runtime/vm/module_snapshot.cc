@@ -35,6 +35,32 @@
 #include "vm/zone_text_buffer.h"
 
 namespace dart {
+
+static void ModularAOTModeHandler(bool value) {
+#if !defined(TARGET_ARCH_ARM64)
+  FATAL("Modular AOT is supported only on ARM64");
+#endif
+
+  FLAG_background_compilation = false;
+  FLAG_enable_mirrors = false;
+  FLAG_link_natives_lazily = true;
+  FLAG_optimization_counter_threshold = -1;
+  FLAG_use_field_guards = false;
+  FLAG_use_cha_deopt = false;
+
+#if !defined(PRODUCT) && !defined(DART_PRECOMPILED_RUNTIME)
+  FLAG_deoptimize_alot = false;
+  FLAG_deoptimize_every = 0;
+  FLAG_use_osr = false;
+#endif  // !defined(PRODUCT) && !defined(DART_PRECOMPILED_RUNTIME)
+
+  FLAG_modular_aot_mode = true;
+}
+
+DEFINE_FLAG_HANDLER(ModularAOTModeHandler,
+                    modular_aot,
+                    "Modular AOT compiler mode");
+
 namespace module_snapshot {
 
 class ModuleSnapshot : public AllStatic {
@@ -59,13 +85,8 @@ class ModuleSnapshot : public AllStatic {
     kClosureRefs,
     kArgumentsDescriptorRefs,
     kRecordShapeRefs,
-    kClosureDatas,
-    kFunctions,
     kInts,
     kDoubles,
-    kLists,
-    kMaps,
-    kSets,
     kRecords,
     kInstantiatedClosures,
     kTypeParameters,
@@ -74,6 +95,12 @@ class ModuleSnapshot : public AllStatic {
     kRecordTypes,
     kTypeParameterTypes,
     kTypeArguments,
+    kClosureDatas,
+    kFunctions,
+    kLists,
+    kMaps,
+    kSets,
+    kInstances,
     kCodes,
     kICDatas,
     kSubtypeTestCaches,
@@ -83,7 +110,6 @@ class ModuleSnapshot : public AllStatic {
     kCatchEntryMoves,
     kCompressedStackMaps,
     kCodeSourceMap,
-    kInstances,
   };
 
   // Object pool entry kinds in the module snapshots.
@@ -201,6 +227,7 @@ class Deserializer : public ThreadStackResource {
   void Deserialize();
 
   DeserializationCluster* ReadCluster();
+  void ReadRoots();
 
   uword instructions() const {
     return reinterpret_cast<uword>(instructions_buffer_);
@@ -716,7 +743,11 @@ class FunctionDeserializationCluster : public DeserializationCluster {
       func->untag()->entry_point_ = 0;
       func->untag()->unchecked_entry_point_ = 0;
       func->untag()->name_ = static_cast<StringPtr>(d.ReadRef());
-      func->untag()->owner_ = d.ReadRef();
+      ObjectPtr owner = d.ReadRef();
+      if (owner->IsLibrary()) {
+        owner = static_cast<LibraryPtr>(owner)->untag()->toplevel_class();
+      }
+      func->untag()->owner_ = owner;
       func->untag()->signature_ = static_cast<FunctionTypePtr>(d.ReadRef());
       func->untag()->data_ = d.ReadRef();
       func->untag()->positional_parameter_names_ =
@@ -742,9 +773,13 @@ class FunctionDeserializationCluster : public DeserializationCluster {
 
   void PostLoad(Deserializer* d, const Array& refs) override {
     Function& func = Function::Handle(d->zone());
+    FunctionType& signature = FunctionType::Handle(d->zone());
     TypeArguments& type_args = TypeArguments::Handle(d->zone());
     for (intptr_t id = start_index_, n = stop_index_; id < n; id++) {
       func ^= refs.At(id);
+      signature = func.signature();
+      signature ^= ClassFinalizer::FinalizeType(signature);
+      func.SetSignature(signature);
       if (func.IsClosureFunction()) {
         const intptr_t local_function_id = func.kernel_offset();
         func.set_kernel_offset(0);
@@ -855,6 +890,19 @@ class ListDeserializationCluster : public DeserializationCluster {
       }
     }
   }
+
+  void PostLoad(Deserializer* d, const Array& refs) override {
+    Array& array = Array::Handle(d->zone());
+    TypeArguments& type_args = TypeArguments::Handle(d->zone());
+    for (intptr_t id = start_index_, n = stop_index_; id < n; id++) {
+      array ^= refs.At(id);
+      type_args = array.GetTypeArguments();
+      if (!type_args.IsNull() && !type_args.IsCanonical()) {
+        type_args = type_args.Canonicalize(d->thread());
+        array.SetTypeArguments(type_args);
+      }
+    }
+  }
 };
 
 class MapDeserializationCluster : public DeserializationCluster {
@@ -888,8 +936,14 @@ class MapDeserializationCluster : public DeserializationCluster {
 
   void PostLoad(Deserializer* d, const Array& refs) override {
     Map& map = Map::Handle(d->zone());
+    TypeArguments& type_args = TypeArguments::Handle(d->zone());
     for (intptr_t id = start_index_, n = stop_index_; id < n; id++) {
       map ^= refs.At(id);
+      type_args = map.GetTypeArguments();
+      if (!type_args.IsNull() && !type_args.IsCanonical()) {
+        type_args = type_args.Canonicalize(d->thread());
+        map.SetTypeArguments(type_args);
+      }
       map.ComputeAndSetHashMask();
     }
   }
@@ -926,8 +980,14 @@ class SetDeserializationCluster : public DeserializationCluster {
 
   void PostLoad(Deserializer* d, const Array& refs) override {
     Set& set = Set::Handle(d->zone());
+    TypeArguments& type_args = TypeArguments::Handle(d->zone());
     for (intptr_t id = start_index_, n = stop_index_; id < n; id++) {
       set ^= refs.At(id);
+      type_args = set.GetTypeArguments();
+      if (!type_args.IsNull() && !type_args.IsCanonical()) {
+        type_args = type_args.Canonicalize(d->thread());
+        set.SetTypeArguments(type_args);
+      }
       set.ComputeAndSetHashMask();
     }
   }
@@ -973,7 +1033,7 @@ class InstanceDeserializationCluster : public DeserializationCluster {
  public:
   explicit InstanceDeserializationCluster(const Class& cls)
       : DeserializationCluster(
-            "List",
+            "Instance",
             Object::ShouldHaveDeeplyImmutabilityBitSet(cls.id())),
         class_(cls) {}
   ~InstanceDeserializationCluster() {}
@@ -1016,6 +1076,22 @@ class InstanceDeserializationCluster : public DeserializationCluster {
         offset += kCompressedWordSize;
       }
       ASSERT(offset == instance_size);
+    }
+  }
+
+  void PostLoad(Deserializer* d, const Array& refs) override {
+    if (class_.host_type_arguments_field_offset() == Class::kNoTypeArguments) {
+      return;
+    }
+    Instance& instance = Instance::Handle(d->zone());
+    TypeArguments& type_args = TypeArguments::Handle(d->zone());
+    for (intptr_t id = start_index_, n = stop_index_; id < n; id++) {
+      instance ^= refs.At(id);
+      type_args = instance.GetTypeArguments();
+      if (!type_args.IsNull() && !type_args.IsCanonical()) {
+        type_args = type_args.Canonicalize(d->thread());
+        instance.SetTypeArguments(type_args);
+      }
     }
   }
 
@@ -1293,9 +1369,6 @@ class TypeParameterTypeDeserializationCluster : public DeserializationCluster {
       if (owner->IsClass()) {
         owner = Smi::New(static_cast<ClassPtr>(owner)->untag()->id());
       } else {
-        if (owner->IsFunction()) {
-          owner = Function::RawCast(owner)->untag()->signature();
-        }
         flags =
             UntaggedTypeParameter::IsFunctionTypeParameter::update(true, flags);
       }
@@ -1532,7 +1605,7 @@ class ObjectPoolDeserializationCluster : public DeserializationCluster {
             ++j;
             pool->untag()->entry_bits()[j] = tagged_entry_bits;
             UntaggedObjectPool::Entry& entry2 = pool->untag()->data()[j];
-            entry2.raw_obj_ = StubCode::OneArgOptimizedCheckInlineCache().ptr();
+            entry2.raw_obj_ = d.ReadRef();
             break;
           }
           case ModuleSnapshot::kUnboxedInt: {
@@ -1892,6 +1965,17 @@ DeserializationCluster* Deserializer::ReadCluster() {
   return nullptr;
 }
 
+void Deserializer::ReadRoots() {
+  Deserializer* d = this;
+
+  const intptr_t stub_count = d->ReadUnsigned();
+  for (intptr_t i = 0; i < stub_count; ++i) {
+    const intptr_t stub_index = d->ReadUnsigned();
+    CodePtr stub_code = static_cast<CodePtr>(d->ReadRef());
+    StubCode::EntryAtPut(stub_index, stub_code);
+  }
+}
+
 class HeapLocker : public StackResource {
  public:
   HeapLocker(Thread* thread, PageSpace* page_space)
@@ -1942,11 +2026,6 @@ void Deserializer::Deserialize() {
   AddBaseObject(Object::uninitialized_index());
   AddBaseObject(Object::uninitialized_data());
   AddBaseObject(Object::mutable_empty_array());
-  AddBaseObject(StubCode::Subtype1TestCache());
-  AddBaseObject(StubCode::Subtype2TestCache());
-  AddBaseObject(StubCode::Subtype3TestCache());
-  AddBaseObject(StubCode::Subtype4TestCache());
-  AddBaseObject(StubCode::Subtype6TestCache());
   AddBaseObject(StubCode::InstantiateTypeArguments());
   AddBaseObject(StubCode::InitAsync());
   AddBaseObject(StubCode::InitAsyncStar());
@@ -1959,6 +2038,7 @@ void Deserializer::Deserialize() {
   AddBaseObject(StubCode::ReturnAsync());
   AddBaseObject(StubCode::ReturnAsyncNotFuture());
   AddBaseObject(StubCode::ReturnAsyncStar());
+  AddBaseObject(StubCode::CloneSuspendState());
   AddBaseObject(StubCode::CallBootstrapNative());
 
   if (num_base_objects_ != (next_ref_index_ - kFirstReference)) {
@@ -2008,6 +2088,8 @@ void Deserializer::Deserialize() {
       }
     }
 
+    ReadRoots();
+
     refs_ = nullptr;
   }
 
@@ -2036,6 +2118,14 @@ char* ReadModuleSnapshot(Thread* thread,
                          const Snapshot* snapshot,
                          const uint8_t* instructions_buffer) {
   ASSERT(snapshot->kind() == Snapshot::kModule);
+  if (!FLAG_modular_aot_mode) {
+    FATAL("Module snapshots can be loaded only if using --modular_aot");
+  }
+  if (!thread->isolate_group()->modular_aot_mode()) {
+    FATAL(
+        "Module snapshots can be loaded only if "
+        "Dart_IsolateFlags::modular_aot_mode was set");
+  }
 
   Deserializer deserializer(thread, snapshot->Addr(), snapshot->length(),
                             instructions_buffer);

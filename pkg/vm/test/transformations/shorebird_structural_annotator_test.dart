@@ -173,7 +173,10 @@ main() {
       fileUri: uri,
     );
     final indirect = helper('_indirect', NullLiteral());
-    final direct = helper('_direct', StaticInvocation(indirect, Arguments([])));
+    final direct = helper(
+      '_direct',
+      StaticInvocation(indirect, Arguments.empty()),
+    );
     library
       ..addProcedure(indirect)
       ..addProcedure(direct);
@@ -185,7 +188,7 @@ main() {
       fileUri: uri,
     );
     final box = Class(name: '_Box', fileUri: uri, fields: [callback]);
-    final initializer = InstanceConstant(box.reference, [], {
+    final initializer = InstanceConstant(box.reference, DartTypeList.empty, {
       callback.fieldReference: StaticTearOffConstant(direct),
     });
     final mixin = Class(name: 'Mixin', fileUri: uri)

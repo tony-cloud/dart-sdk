@@ -25,13 +25,10 @@ class NullAssertionExpressionResolver {
   }) {
     var operand = node.operand;
 
-    if (operand is SuperExpression) {
+    if (operand is InvalidSuperExpressionImpl) {
       _resolver.diagnosticReporter.report(
         diag.missingAssignableSelector.at(node),
       );
-      operand.setPseudoExpressionStaticType(DynamicTypeImpl.instance);
-      node.recordStaticType(DynamicTypeImpl.instance, resolver: _resolver);
-      return;
     }
 
     _resolver.analyzeExpression(
@@ -41,12 +38,17 @@ class NullAssertionExpressionResolver {
     );
     operand = _resolver.popRewrite()!;
 
+    if (operand is InvalidSuperExpressionImpl) {
+      operand.superReference.legacyStaticType = DynamicTypeImpl.instance;
+    }
+
     var operandType = operand.typeOrThrow;
     var type = _typeSystem.promoteToNonNull(operandType);
     node.recordStaticType(type, resolver: _resolver);
 
     _resolver.flowAnalysis.flow?.nonNullAssert_end(
       _resolver.flowAnalysis.getExpressionInfo(operand),
+      offset: node.operator.offset,
     );
   }
 }
