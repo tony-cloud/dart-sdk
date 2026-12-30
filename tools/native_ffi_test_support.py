@@ -162,6 +162,9 @@ def canonical_work(work, suite):
 
 
 def handle_prepared_options(args, parser, suite):
+    if (args.run_prepared or args.prepare_only) and getattr(args, 'bytecode_profile', None):
+        parser.error('Prepared Intel FFI suites require canonical bytecode. '
+                     'Use --bytecode-profile only for a direct run.')
     if args.run_prepared:
         conflicts = ('build_dir', 'work_dir', 'macos_signing_identity', 'envelope_producer',
                      'envelope_dart', 'envelope_packages', 'target_os', 'target_arch',

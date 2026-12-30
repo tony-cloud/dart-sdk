@@ -79,7 +79,7 @@ class PreparedProtocolTest(unittest.TestCase):
         path.write_text(json.dumps(data))
 
     def test_complete_inventory_counts_and_pending_preparation_never_executes(self):
-        for suite, count in [('callouts', 8), ('callbacks', 8), ('full', 66)]:
+        for suite, count in [('callouts', 8), ('callbacks', 8), ('full', 68)]:
             with self.subTest(suite=suite), self.bundle(suite) as (work, manifest, cases), \
                  mock.patch.object(support.subprocess, 'run') as child:
                 self.assertEqual(len(cases), count)
@@ -92,6 +92,50 @@ class PreparedProtocolTest(unittest.TestCase):
                     self.assertTrue(support.defer_product(args, case['argv'], case['argv'][0], deferred))
                 self.assertEqual(deferred, [case['argv'] for case in cases])
                 child.assert_not_called()
+
+    def test_canonical_profile_rejection_matches_dart_generator(self):
+        # The synthetic bundles use mutation_specs themselves. Read the actual
+        # producer independently so a change to its canonical branch is visible.
+        generator = (Path(__file__).resolve().parents[1] /
+                     'pkg/dart2bytecode/test/full_replacement_admission_mutations.dart').read_text()
+        start = generator.index("'truncated-wide-resolve'")
+        end = generator.index("'closure-missing-pragma'", start)
+        branch = generator[start:end].split('final profiled =', 1)[1]
+        match = re.search(r"addRaw\(\s*'([^']+)',\s*'([^']+)',\s*profiled\.takeBytes\(\),"
+                          r"\s*poisoned:\s*(true|false),?\s*\)", branch)
+        self.assertIsNotNone(match)
+        name, diagnostic, poisoned = match.groups()
+        self.assertEqual((name, diagnostic, poisoned),
+                         ('profiled-in-canonical', 'Dart bytecode patch profile does not match this VM.', 'false'))
+        with self.bundle('full') as (work, _, cases):
+            mutations, _ = mutation_specs(work)
+            self.assertEqual([row['name'] for row in mutations[27:30]],
+                             ['truncated-wide-resolve', name, 'closure-missing-pragma'])
+            for offset, label in enumerate(('source', 'from-dill')):
+                case = cases[56 + offset]
+                self.assertEqual(case['id'], f'{label}-reject-{name}')
+                self.assertEqual(case['argv'], [
+                    str(work / 'strict-signing' / SUITES['full']),
+                    str(work / f'native-{label}.snapshot'),
+                    str(work / 'admission-mutations' / f'{name}.sbr'),
+                    str(work / 'libreleased_full_ffi.dylib'), '--reject',
+                    str(work / 'base.sbr'), diagnostic, 'preflight', name])
+                self.assertEqual(case['required_markers'], [
+                    f'FULL_FFI_REJECT:{name}:preflight:fresh-B-recovery'])
+                self.assertEqual(case['expected_exit'], 0)
+
+    def test_prepared_modes_reject_bytecode_profile_before_access(self):
+        parser = argparse.ArgumentParser()
+        support.add_prepared_options(parser)
+        parser.add_argument('--bytecode-profile', type=Path)
+        for option in ('--prepare-only', '--run-prepared=manifest.json'):
+            args = parser.parse_args([option, '--bytecode-profile=unused'])
+            with self.subTest(option=option), contextlib.redirect_stderr(io.StringIO()) as error, \
+                 self.assertRaises(SystemExit):
+                support.handle_prepared_options(args, parser, 'full')
+            self.assertIn('require canonical bytecode', error.getvalue())
+        direct = parser.parse_args(['--bytecode-profile=unused'])
+        self.assertFalse(support.handle_prepared_options(direct, parser, 'full'))
 
     def test_group_callbacks_require_dev_or_main(self):
         parser = argparse.ArgumentParser()
@@ -109,7 +153,7 @@ class PreparedProtocolTest(unittest.TestCase):
     def test_group_inventory_requires_explicit_consumer_opt_in(self):
         for suite in ('callbacks', 'full'):
             with self.subTest(suite=suite), self.bundle(suite, True) as (work, _, cases):
-                self.assertEqual(len(cases), 20 if suite == 'callbacks' else 66)
+                self.assertEqual(len(cases), 20 if suite == 'callbacks' else 68)
                 self.assertEqual(self.validate(work, suite, True)['test_cases'], cases)
                 with self.assertRaises(ValueError):
                     self.validate(work, suite)
@@ -402,7 +446,7 @@ class DriverPreparationIsolationTest(unittest.TestCase):
                     self.assertNotIn(forbidden, output.getvalue())
                 manifest = json.loads((work / 'prepared-manifest.json').read_text())
                 self.assertEqual(manifest['status'], 'prepared_runtime_pending')
-                self.assertEqual(len(manifest['test_cases']), {'callouts': 8, 'callbacks': 20 if groups else 8, 'full': 66}[suite])
+                self.assertEqual(len(manifest['test_cases']), {'callouts': 8, 'callbacks': 20 if groups else 8, 'full': 68}[suite])
                 self.assertEqual(manifest['test_cases'], expected_cases(suite, work, symbols, groups))
                 for call in child.call_args_list:
                     command = list(map(str, call.args[0]))

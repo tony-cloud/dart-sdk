@@ -23,7 +23,7 @@ MISSING_SCOPE_FATAL = 'A Handle-returning native callback expects a current API 
 
 
 def mutation_specs(work):
-    """Keep synchronized with the pinned admission mutation producer (30 + 1)."""
+    """Canonical bytecode has 31 rejection mutations and one positive mutation."""
     rows = []
     def add(names, diagnostic, poisoned=True):
         for name in names.split():
@@ -46,6 +46,7 @@ def mutation_specs(work):
     add('external-pool', 'cannot contain native pools')
     add('external-opcode external-wide-opcode unknown-opcode truncated-ffi truncated-wide-ffi truncated-resolve truncated-wide-resolve',
         'Unsupported or truncated replacement opcode.')
+    add('profiled-in-canonical', 'Dart bytecode patch profile does not match this VM.', False)
     add('closure-missing-pragma', 'Missing full replacement FFI pragma.')
     add('reserved-assets-carrier', 'Invalid full replacement manifest', False)
     return rows, [{'name': 'cleared-ffi-flag',

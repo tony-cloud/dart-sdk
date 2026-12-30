@@ -35,7 +35,8 @@ Use the same options with `test_aot_product_ffi_callbacks.py` and the `callbacks
 suite directory. Use `test_aot_full_replacement_ffi.py` with the `full` directory
 and its existing `--envelope-producer`, `--envelope-dart`, and
 `--envelope-packages` arguments. The envelope producer must support explicit
-`--target-os=macos --target-arch=x64`. Partial-suite flags are rejected.
+`--target-os=macos --target-arch=x64`. Both prepared modes require canonical
+bytecode and reject `--bytecode-profile` and partial-suite flags.
 
 Preparation signs a private harness copy **before** computing the host ABI and
 compiling snapshots. The ABI remains the existing length-prefixed v1 descriptor:
@@ -52,15 +53,17 @@ is [native_ffi_prepared_manifest.schema.json](native_ffi_prepared_manifest.schem
 The trusted consumer additionally requires exact source revisions, role bindings,
 complete inventories and all suite-specific commands/oracles reconstructed from
 [native_ffi_prepared_cases.py](native_ffi_prepared_cases.py). Stable runs cover
-8 callout cases, 8 callback cases and 66 full cases (30 admission rejects plus
-3 encrypted positives, each through source and from-dill snapshots). The
+8 callout cases, 8 callback cases and 68 full cases (31 admission rejects plus
+3 encrypted positives, each through source and from-dill snapshots). Both
+snapshots must reject `profiled-in-canonical` during preflight and recover
+with the original base in a fresh isolate group. The
 callback suite includes interpreted and compiled listener delivery. Stable
 excludes group-bound callbacks and shared-data transitions.
 
 On Dart dev or main, pass `--experimental-group-callbacks` to both
 `--prepare-only` and `--run-prepared` for the callback and full suites to
 include group-bound coverage. This raises the callback count to 20, including
-8 isolated transitions. The full suite still runs 66 cases. Stable and beta
+8 isolated transitions. The full suite still runs 68 cases. Stable and beta
 reject the option before preparation or execution.
 
 Missing Handle scope requires both nonzero

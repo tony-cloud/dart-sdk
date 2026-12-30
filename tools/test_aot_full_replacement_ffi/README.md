@@ -45,8 +45,10 @@ Dart stable excludes group-bound callbacks because they require
 `test_aot_product_ffi_callbacks.py` to include those callbacks. For an Intel
 transfer, supply the same option to both `--prepare-only` and `--run-prepared`.
 The callback suite has eight cases by default. The opt-in adds twelve cases,
-including eight isolated transition checks. The full-replacement suite runs
-66 cases in either mode and records group callback coverage separately.
+including eight isolated transition checks. With canonical bytecode, the
+full-replacement suite runs 68 cases in either mode and records group callback
+coverage separately. The Intel preparation and execution steps require
+canonical bytecode. Direct runs can also use the matching SDK bytecode profile.
 
 Cleanup has an independent embedder oracle: immediately after a separately
 invoked self-close, its metadata must be dead and registration counts unchanged.
