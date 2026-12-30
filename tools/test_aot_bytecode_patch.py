@@ -365,8 +365,8 @@ void main() { print(probe()); }
                 f'--elf={ffi_snapshot}', ffi_kernel)
         run(executable, ffi_snapshot, '--ffi')
 
-        # ConstFinder reads source coverage that the native VM loader skips.
-        # Ensure no-TFA mixin deduplication leaves that kernel data readable.
+        # The native VM loader skips source coverage. Read the kernel back
+        # to check its constructor references after no-TFA mixin deduplication.
         coverage_source = root / (
             'pkg/vm/testcases/transformations/mixin_deduplication/'
             'constant_coverage_helper.dart')
@@ -376,18 +376,37 @@ void main() { print(probe()); }
         coverage_reader = work / 'read_coverage.dart'
         coverage_reader.write_text(r'''
 import 'package:kernel/kernel.dart';
-import 'package:kernel/const_finder.dart';
+
+class InstanceCollector extends RecursiveVisitor {
+  final classes = <Class>{};
+
+  @override
+  void visitInstanceConstantReference(InstanceConstant node) {
+    classes.add(node.classNode);
+  }
+}
 
 void main(List<String> args) {
   final component = loadComponentFromBinary(args.single);
   final library = component.libraries.singleWhere(
       (lib) => lib.importUri.path.endsWith('constant_coverage_helper.dart'));
-  final result = ConstFinder(kernelFilePath: args.single,
-      classLibraryUri: library.importUri.toString(), className: 'C').findInstances();
-  if ((result['constantInstances'] as List).isEmpty) {
+  final instances = InstanceCollector();
+  library.accept(instances);
+  final target = library.classes.singleWhere((cls) => cls.name == 'C');
+  if (!instances.classes.contains(target)) {
     throw StateError('Constant instances lost after no-TFA compilation');
   }
-  print('No-TFA constructor coverage and ConstFinder roundtrip passed.');
+  final coverage = component.uriToSource[library.fileUri]!
+      .constantCoverageConstructors!;
+  final constructors = coverage.map((ref) => ref.asMember)
+      .whereType<Constructor>()
+      .where((ctor) => ctor.enclosingClass.isAnonymousMixin)
+      .toSet();
+  if (constructors.length != 3 ||
+      !constructors.containsAll(target.superclass!.constructors)) {
+    throw StateError('Unexpected mixin constructor coverage: $constructors');
+  }
+  print('No-TFA constructor coverage and constant instance roundtrip passed.');
 }
 ''')
         run(build / 'dart', f'--packages={root / ".dart_tool/package_config.json"}',
